@@ -71,7 +71,8 @@ describe('attachCases', () => {
     const a = decorateReferrals(nested, '2026-11-22');
     const b = decorateReferrals(flat, '2026-11-22');
     assert.deepEqual(b, a);
-    assert.deepEqual(a.counts, { sent: 4, inProgress: 2, signed: 1, closed: 1 });
+    // Plain Closed is not an outcome (signed mapping LTI-SHARED-011 r4), so referral 3 is open.
+    assert.deepEqual(a.counts, { sent: 4, inProgress: 3, signed: 1, closed: 0 });
   });
 });
 

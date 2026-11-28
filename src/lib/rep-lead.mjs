@@ -9,15 +9,21 @@
 //   Sent, no partner status yet, or no line          Sent to HealthFirst
 //   Not yet, still trying; Trying to reach            HealthFirst is reaching out
 //   Not yet, haven't tried; Not called yet            Sent to HealthFirst (no try yet)
-//   Yes; Talked with the doctor; Reached; Meeting held HealthFirst talked with the doctor
+//   Yes; Talked with the doctor; Reached            HealthFirst talked with the doctor
 //   Meeting set                                       Meeting set (a timeline step with
 //                                                     the date: "Meeting set for Nov 12")
 //   Proposal or agreement sent                        HealthFirst sent a proposal
 //   No change this week                               HealthFirst is working on it
-//   Signed or Won, or `signed` true                   Signed and billed
-//   Not moving forward, Already a customer, Hand
-//   back to HSBS, Closed, Not a Fit, or `closed`      Closed: [reason], or Closed
+//   Signed, Won, Complete, or `signed` true           Signed and billed
+//   Not moving forward, Hand back to HSBS, Not a
+//   Fit, or `closed`                                  Closed: [reason], or Closed
+//   A word the signed mapping does not hold (plain
+//   Closed included) on an open case                  Waiting on HealthFirst's update
 //   Anything else                                     its existing display words
+//
+// Whether a case is signed, closed or open always comes from the one case classifier
+// (case-outcome.mjs, the signed mapping LTI-SHARED-011 r4), the same one Track's tiles and
+// My Earnings use. These words only say it.
 //
 // Signed reads "Signed and billed": HealthFirst bills an office as soon as it signs.
 // "HealthFirst" above is the line's company, so the words stay true for any partner.
@@ -33,7 +39,8 @@
 // Status Log line the map doesn't know is dropped there, since it can name the doctor.
 
 import { decorateReferrals, isNotQualifiedClose, officeName, sanitizeReferral, shortDate, todayInNewYork } from './track.mjs';
-import { displayStatus, displayStatusText, isSignedStatus } from './partner-status-words.mjs';
+import { displayStatus, displayStatusText } from './partner-status-words.mjs';
+import { caseOutcome } from './case-outcome.mjs';
 import { companyName, keyForSolutions } from './rep-companies.mjs';
 
 export const SIGNED_WORDS = 'Signed and billed';
@@ -107,10 +114,10 @@ export function stepWords(raw, company = DEFAULT_COMPANY) {
 /** @param {string} t @param {string} co */
 function mapped(t, co) {
   const x = t.toLowerCase();
-  if (/^(signed|won|closed - won|close won)\b/.test(x)) return signedWords(co);
-  if (/^(not moving forward|closed - lost|close loss)\b/.test(x)) return 'Closed: not moving forward';
+  if (/^(signed|won|closed - won|close won|closed won|complete)\b/.test(x)) return signedWords(co);
+  if (/^(not moving forward|closed - lost|close loss|closed lost|closed no sale|lost)\b/.test(x)) return 'Closed: not moving forward';
   if (/^already a customer\b/.test(x)) return 'Closed: already a customer';
-  if (/^(hand back to hsbs|handed back to hsbs|returned to hsbs|held)$/.test(x)) return 'Closed: handed back to HSBS';
+  if (/^(hand back to hsbs|handed back to hsbs|handed back|returned to hsbs|held)$/.test(x)) return 'Closed: handed back to HSBS';
   if (/^not a fit$/.test(x)) return 'Closed: not a fit';
   // The partner page's qualify choices (11/20/2026): "Qualified", "Disqualified, ...",
   // "Demo set".
@@ -118,18 +125,18 @@ function mapped(t, co) {
   if (/^qualified\b/.test(x)) return `${co} qualified the lead`;
   if (/^demo set\b/.test(x)) return 'Meeting set';
   if (x === 'closed') return 'Closed';
-  if (/^(sent|received)\b/.test(x)) return `Sent to ${co}`;
+  if (/^(sent|received|introduced)\b/.test(x)) return `Sent to ${co}`;
   // "Not yet, haven't tried" (the stored answer) and "Not called yet" (the label the
   // partner page writes since 11/13) say no one has tried yet, so they never read as
   // reaching out.
   if (/^(not yet, haven['’]t tried|not called yet)\b/.test(x)) return `Sent to ${co}`;
-  if (/^(not yet\b|trying to reach\b)/.test(x)) return `${co} is reaching out`;
-  if (x === 'yes' || /^(talked with the doctor|reached|reached the doctor|meeting held|complete)\b/.test(x) || (isStaffing(co) && /^talked with the customer\b/.test(x))) {
+  if (/^(not yet\b|trying to reach\b|attempting contact\b)/.test(x)) return `${co} is reaching out`;
+  if (x === 'yes' || /^(talked with the doctor|reached|reached the doctor|connected|meeting held)\b/.test(x) || (isStaffing(co) && /^talked with the customer\b/.test(x))) {
     return `${co} talked with the ${isStaffing(co) ? 'customer' : 'doctor'}`;
   }
   const meeting = /^meeting set for ([a-z]{3}) (\d{1,2}), \d{4}$/.exec(x);
   if (meeting) return `Meeting set for ${meeting[1][0].toUpperCase()}${meeting[1].slice(1)} ${meeting[2]}`;
-  if (/^(meeting set|scheduled)\b/.test(x)) return 'Meeting set';
+  if (/^(meeting set|scheduled|demo\/presentation)\b/.test(x)) return 'Meeting set';
   if (/^proposal\b/.test(x)) return `${co} sent a proposal`;
   if (/^no change this week\b/.test(x)) return `${co} is working on it`;
   // 7H logs a partner's email answer to its update ask as "<partner>: replied by email".
@@ -238,7 +245,7 @@ function closedReasonWords(line) {
  */
 export function closeWordsFor(row) {
   const line = mainLine(row);
-  if (!line || row.signed || row.lines.some((l) => isSignedStatus(l.status))) return '';
+  if (!line || row.signed || row.lines.some((l) => caseOutcome(l).outcome === 'won')) return '';
   return notQualifiedWords(line) || closedReasonWords(line);
 }
 
@@ -267,15 +274,23 @@ export function chipFor(row, bucket) {
   const line = mainLine(row);
   const company = lineCompany(line);
   if (bucket === 'signed') return { words: signedWords(company), tone: 'signed' };
+  const o = caseOutcome(line);
   const close = closeWordsFor(row);
-  if (close && ((line && isNotQualifiedClose(line)) || bucket === 'closed')) return { words: close, tone: 'closed' };
+  if (close && (o.notQualifiedClose || bucket === 'closed')) return { words: close, tone: 'closed' };
   const words = line ? stepWords(line.status, company) : '';
-  if (words.startsWith('Closed')) return { words, tone: 'closed' };
+  // The main case is lost or handed back while another case is still open: the chip speaks
+  // for the main case, as it always has.
+  if (o.closed) return { words: words.startsWith('Closed') ? words : 'Closed', tone: 'closed' };
   if (bucket === 'closed') return { words: 'Closed', tone: 'closed' };
-  if (words === signedWords(company)) return { words, tone: 'signed' };
   // No line yet, or a case with no partner status yet: sent, to the line's company.
   if (!line || !line.status) return { words: `Sent to ${company}`, tone: 'open' };
-  return { words: words || displayStatus(line.status) || line.status, tone: 'open' };
+  // Open. A word the signed mapping does not hold (plain "Closed", say) is no outcome, so
+  // the chip never reads closed or signed for it.
+  const shown = words || displayStatus(line.status) || line.status;
+  if (o.unclassified && (shown.startsWith('Closed') || shown === signedWords(company))) {
+    return { words: `Waiting on ${company}'s update`, tone: 'open' };
+  }
+  return { words: shown, tone: 'open' };
 }
 
 /**

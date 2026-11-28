@@ -113,7 +113,7 @@ describe('My Earnings: Pending and Confirmed', () => {
     assert.deepEqual(s.lines.map((l) => l.status), ['Pending review', 'Not paid: Already a customer.', 'Paid on Nov 30']);
   });
 
-  test('closed, signed, not qualified and other-partner leads are never Pending', () => {
+  test('closed, signed, not qualified and other-partner leads are never Pending; an open not-qualified lead says why', () => {
     const refs = [
       ref('X1', hfLine({ partnerStatus: 'Not moving forward', qualified: 'No' })),
       ref('X2', hfLine(), { closed: true }),
@@ -121,7 +121,11 @@ describe('My Earnings: Pending and Confirmed', () => {
       ref('X4', hfLine({ qualified: 'No' })),
       ref('X5', { company: 'Some Other Partner', partnerStatus: '' }),
     ];
-    assert.deepEqual(summarizeEarnings([], refs, PLANS).pendingLines, []);
+    const lines = summarizeEarnings([], refs, PLANS).pendingLines;
+    assert.ok(lines.every((l) => !l.status.startsWith('Pending')));
+    // X4: Qualified No with no close is still open, so it is listed with the pay exclusion
+    // and never as closed (Codex audit 11/28, finding 2). X1 closed, so it is not listed.
+    assert.deepEqual(lines.map((l) => [l.referralId, l.status]), [['X4', 'Not counted for pay while HealthFirst has the lead marked not qualified.']]);
   });
 
   test('Pending lines are newest sent first, and name the doctor when there is no practice', () => {

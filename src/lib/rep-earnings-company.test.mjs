@@ -182,9 +182,9 @@ describe('S5 done-when 4: a reached case with no qualify answer shows no earned 
     assert.equal(view.summary.upTo, 0);
   });
 
-  test('marked not qualified: closed, nothing promised', () => {
+  test('marked not qualified with no close: nothing promised, and never called closed (Codex audit 11/28, finding 2)', () => {
     const view = moneyView([ref('N', stLine({ partnerStatus: 'Yes', qualified: 'No', notQualifiedReason: 'No permission to contact' }))], [], HF, ST);
-    assert.equal(view.money.lines.N, 'Closed before any pay was earned.');
+    assert.equal(view.money.lines.N, 'Not counted for pay while Direct Dental has the lead marked not qualified.');
     assert.equal(view.summary.upTo, 0);
   });
 });
@@ -378,13 +378,14 @@ describe('S5 review: what a Void line says, contact past the first call, a dispu
   });
 
   test('every status past first contact counts as reached for the promise, for both companies', () => {
-    for (const status of ['Meeting set', 'Meeting set for Nov 20, 2026', 'Proposal or agreement sent', 'Scheduled', 'Meeting held', 'Complete', 'Yes', 'Talked with the customer']) {
+    for (const status of ['Meeting set', 'Meeting set for Nov 20, 2026', 'Proposal or agreement sent', 'Scheduled', 'Meeting held', 'Yes', 'Talked with the customer']) {
       const view = moneyView([ref('H', hfLine({ partnerStatus: status })), ref('S', stLine({ partnerStatus: status, practiceType: 'Group' }))], [], HF, ST);
       assert.equal(view.money.lines.H, '$100 when HealthFirst confirms the lead qualifies.', status);
       assert.equal(view.money.lines.S, '$200 for a group when Direct Dental confirms the lead qualifies.', status);
       assert.equal(referralFacts(ref('X', hfLine({ partnerStatus: status }))).reached, true, status);
     }
-    for (const status of ['Signed', 'Won', 'Closed - Won', 'Close won']) assert.equal(referralFacts(ref('X', stLine({ partnerStatus: status }))).reached, true, status);
+    // Complete is Closed Won (signed mapping LTI-SHARED-011 r4), so it is with the signed words.
+    for (const status of ['Signed', 'Won', 'Closed - Won', 'Close won', 'Complete']) assert.equal(referralFacts(ref('X', stLine({ partnerStatus: status }))).reached, true, status);
     // Not yet reached, or nothing proven: the full promise.
     for (const status of ['Sent', 'Not yet, still trying', "Not yet, haven't tried", 'No change this week']) {
       const view = moneyView([ref('H', hfLine({ partnerStatus: status })), ref('S', stLine({ partnerStatus: status }))], [], HF, ST);
