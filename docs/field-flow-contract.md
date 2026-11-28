@@ -264,6 +264,10 @@ because the 3F flows set Status, not Partner Status. Such a line reads "Sent to"
 company ("Sent to Direct Dental"). Only a referral with no line at all reads "Sent to
 HealthFirst".
 
+Every line on a referral is kept, with no per-referral cap (Codex Field audit 11/28/2026,
+finding 1). The read limits below (5,000 case lines, 4 MB) are the only bound, so a signed
+or closed case in slot 21 counts in Signed, Closed and In progress like any other.
+
 Every row counts. The site sorts newest sent first and keeps all of them: Sent, In progress
 and Signed are the true totals, and Track draws 50 rows at a time with "Show more". 1F reads
 every referral and case line up to 5,000, and the site fails a read over 5,000. The two
