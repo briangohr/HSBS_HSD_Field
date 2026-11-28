@@ -34,7 +34,8 @@ describe('status words (the spec table)', () => {
       ['Reached', 'HealthFirst talked with the doctor'],
       ['Reached the doctor', 'HealthFirst talked with the doctor'],
       ['Meeting held', 'HealthFirst talked with the doctor'],
-      ['Complete', 'HealthFirst talked with the doctor'],
+      // Signed mapping LTI-SHARED-011 r4: Complete is Closed Won.
+      ['Complete', SIGNED_WORDS],
       ['Meeting set', 'Meeting set'],
       ['Scheduled', 'Meeting set'],
       ['Proposal or agreement sent', 'HealthFirst sent a proposal'],
@@ -49,7 +50,8 @@ describe('status words (the spec table)', () => {
       ['Returned to HSBS', 'Closed: handed back to HSBS'],
       ['Held', 'Closed: handed back to HSBS'],
       ['Not a Fit', 'Closed: not a fit'],
-      ['Closed', 'Closed'],
+      // Plain Closed is not an outcome (signed mapping): the case reads open.
+      ['Closed', "Waiting on HealthFirst's update"],
     ];
     for (const [status, words] of cases) assert.equal(chipOf(withStatus(status)), words, status);
     assert.equal(SIGNED_WORDS, 'Signed and billed');

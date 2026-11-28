@@ -5,7 +5,8 @@
 // names below. When both are present, the contract name wins, except the row
 // id: a title (HSBS-…) is the stable id when the list sent one.
 
-import { displayStatus, displayStatusText, isClosedStatus, isSignedStatus } from './partner-status-words.mjs';
+import { displayStatus, displayStatusText } from './partner-status-words.mjs';
+import { caseOutcome, referralOutcome } from './case-outcome.mjs';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -163,26 +164,21 @@ export function officeName(row) {
 
 /**
  * A case the partner closed as not qualified: Qualified No and Closed Reason Not qualified,
- * both stored (spec section 5). Qualified alone is never enough.
+ * both stored (spec section 5). Qualified alone is never enough. From the one classifier.
  * @param {{ qualified?: string, closedReason?: string }} line
  */
 export function isNotQualifiedClose(line) {
-  return line.qualified === 'No' && line.closedReason === 'Not qualified';
+  return caseOutcome(line).notQualifiedClose;
 }
 
 /**
+ * Signed, closed or in progress, from the one case classifier (case-outcome.mjs, the signed
+ * mapping), so Track's tiles, the lead screen and My Earnings read a case the same way:
+ * signed when any case is won, closed when every case is won, lost or parked.
  * @param {ReturnType<typeof sanitizeReferral>} row
- * @param {string} today
  */
 export function bucketOf(row) {
-  const signed = row.signed || row.lines.some((line) => isSignedStatus(line.status));
-  if (signed) return 'signed';
-  // The rule on main: closed when every case is closed. A case the partner marked not
-  // qualified counts as closed, so one such case never closes a referral whose other cases
-  // are still active.
-  const everyClosed = row.lines.length > 0 && row.lines.every((line) => isClosedStatus(line.status) || isNotQualifiedClose(line));
-  if (row.closed || everyClosed) return 'closed';
-  return 'inProgress';
+  return referralOutcome(row);
 }
 
 /**
@@ -213,6 +209,17 @@ function routeLabel(row) {
 }
 
 /**
+ * A line's status in Track's words. A won case always reads as won, so Complete (which the
+ * partner page still shows as "Meeting held") and any letter case of a won word agree with
+ * the Signed tile (signed mapping LTI-SHARED-011 r4).
+ * @param {{ status: string }} line
+ */
+function lineWords(line) {
+  const shown = displayStatus(line.status);
+  return caseOutcome(line).outcome === 'won' && shown !== 'Signed' && shown !== 'Won' ? 'Won' : shown;
+}
+
+/**
  * @param {unknown} list
  * @param {string} [today]
  */
@@ -234,7 +241,7 @@ export function decorateReferrals(list, today = todayInNewYork()) {
     staleText: staleText(row, today),
     lines: row.lines.map((line) => ({
       company: line.company,
-      status: displayStatus(line.status),
+      status: lineWords(line),
       detail: displayStatusText(line.detail),
       updatedLabel: line.updatedOn ? `Updated ${shortDate(line.updatedOn)}` : '',
     })),

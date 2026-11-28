@@ -45,8 +45,10 @@ test('status words are the same stored values everywhere, and old values still d
     ],
     '2026-11-03',
   );
-  assert.equal(view.referrals[0].lines[0].status, 'Meeting held');
-  assert.equal(view.referrals[0].bucket, 'inProgress');
+  // Signed mapping LTI-SHARED-011 r4: Complete is Closed Won. The partner page still shows
+  // it as Meeting held (displayStatus); Track reads it as won.
+  assert.equal(view.referrals[0].lines[0].status, 'Won');
+  assert.equal(view.referrals[0].bucket, 'signed');
   assert.equal(view.referrals[0].history[0].label, 'Nov 2. Unitas: Hand back to HSBS');
   assert.equal(view.referrals[1].lines[0].status, 'Hand back to HSBS');
   assert.equal(view.referrals[1].bucket, 'closed');

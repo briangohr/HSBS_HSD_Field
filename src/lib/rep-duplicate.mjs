@@ -12,8 +12,8 @@
 // company is not closed or signed. A referral with no line yet counts as HealthFirst, the
 // way Track names it.
 
-import { decorateReferrals, isNotQualifiedClose, officeName, sanitizeReferral, todayInNewYork } from './track.mjs';
-import { isClosedStatus, isSignedStatus } from './partner-status-words.mjs';
+import { decorateReferrals, officeName, sanitizeReferral, todayInNewYork } from './track.mjs';
+import { caseOutcome } from './case-outcome.mjs';
 import { lineKey } from './rep-lead.mjs';
 import { companyName } from './rep-companies.mjs';
 
@@ -65,7 +65,7 @@ export function findOpenDuplicate(list, send, today = todayInNewYork()) {
     const open =
       row.lines.length === 0
         ? company === 'HealthFirst'
-        : row.lines.some((l) => lineKey(l) === company && !isClosedStatus(l.status) && !isSignedStatus(l.status) && !isNotQualifiedClose(l));
+        : row.lines.some((l) => lineKey(l) === company && !caseOutcome(l).closed);
     if (!open) continue;
     return { office: officeName(row), sentLabel: view.sentLabel, company: companyName(company) || company };
   }

@@ -23,6 +23,7 @@
 // REP_PAY_PLAN_STAFFING.
 
 import { bucketOf, sanitizeReferral, shortDate, todayInNewYork } from './track.mjs';
+import { rungOf } from './case-outcome.mjs';
 import { REP_COMPANIES, companyName, keyForSolutions } from './rep-companies.mjs';
 import {
   DEFAULT_PAY_PLAN,
@@ -99,13 +100,12 @@ function lineKey(line) {
   return keyForSolutions(solutions) || keyForSolutions(company) || (REP_COMPANIES.find((c) => c.name === company)?.key ?? '');
 }
 
-// A status that proves the partner has already reached the customer: the partner's Yes to
-// question 1 (rep-lead.mjs reads the same words as "talked with the doctor"), and every
-// status past first contact, for both companies (Codex P1 on #132): a meeting, a proposal or
-// agreement, a sign, and the older stored values for each. "No change this week" proves
+// A status that proves the partner has already reached the customer: a stage at or past
+// Qualified in the one case classifier (case-outcome.mjs rungOf, the signed mapping), read
+// from Partner Status alone (a stored Qualified answer is `qualified` below), so the money
+// lines read a stage exactly as Track and the lead screen do. "No change this week" proves
 // nothing. Only for wording a promise; nothing is earned from it.
-const TALKED =
-  /^(yes|talked with the (?:doctor|customer)|reached|reached the doctor|meeting held|meeting set|scheduled|complete|proposal or agreement sent|proposal|signed|won|closed - won|close won)\b/i;
+const REACHED_RUNGS = ['qualified', 'demo', 'quote', 'won'];
 
 /**
  * What one raw 1F list referral says about its company and the partner's answers, read
@@ -127,7 +127,7 @@ export function referralFacts(raw) {
   const practiceType = s(line.practiceType, 40);
   return {
     company,
-    reached: r.reached === true || TALKED.test(status),
+    reached: r.reached === true || REACHED_RUNGS.includes(rungOf(status)),
     qualified: qualified === 'Yes' || qualified === 'No' ? qualified : '',
     practiceType: company === STAFFING && PRACTICE_TYPES.includes(practiceType) ? practiceType : '',
   };
@@ -309,6 +309,39 @@ function earningsLine(r) {
   };
 }
 
+/**
+ * The pay words for an open lead the partner marked not qualified (Qualified No) without
+ * closing it. It says the lead is not counted for pay, never that it closed.
+ * @param {string} companyKey
+ */
+export function notQualifiedWords(companyKey) {
+  const company = companyName(companyKey) || HEALTHFIRST;
+  return `Not counted for pay while ${company} has the lead marked not qualified.`;
+}
+
+/**
+ * One My Earnings line for an open lead kept out of Pending by a Qualified No mark. Same
+ * shape as pendingLine: no amount, since nothing is earned.
+ * @param {NonNullable<ReturnType<typeof sanitizeReferral>>} ref
+ * @param {ReturnType<typeof referralFacts>} facts
+ */
+function excludedLine(ref, facts) {
+  const office = ref.practiceName || ref.doctorName || 'Office';
+  const company = companyName(facts.company);
+  const status = notQualifiedWords(facts.company);
+  const sent = shortDate(ref.sentOn);
+  return {
+    referralId: ref.id,
+    on: ref.sentOn,
+    label: `${sent ? `Sent ${sent}. ` : ''}${office}. ${company}. ${status}`,
+    office,
+    amount: '',
+    company,
+    what: '',
+    status,
+  };
+}
+
 /** A rep's Waiting row on My Earnings: the partner confirmed the lead, payment to come. */
 export const CONFIRMED_WAITING = 'Confirmed, awaiting payment';
 
@@ -375,10 +408,15 @@ export function summarizeEarnings(rows, referrals, plan = V3_PLAN) {
     const facts = referralFacts(raw);
     keys.add(facts.company);
     const state = stateOf(ref);
-    // A lead the partner marked not qualified is closed (spec section 6), whatever the
-    // status text says, and can't add to "Up to".
-    if (state.closed || state.signed || facts.qualified === 'No') continue;
+    if (state.closed || state.signed) continue;
     const mine = byRef.get(ref.id) ?? [];
+    // Qualified No with no close (no Closed Reason Not qualified): the case is still open,
+    // but the partner's mark keeps it out of "Up to" and Pending. My Earnings says why, and
+    // never that it closed. Whether it earns stays with the ledger.
+    if (facts.qualified === 'No') {
+      if (!mine.length && (facts.company === HEALTHFIRST || facts.company === STAFFING)) pending.push(excludedLine(ref, facts));
+      continue;
+    }
     // Pending: an open HealthFirst or Direct Dental lead with no ledger row of any status.
     // A row of any status already has its own line (Confirmed, Paid, Pending review or Not
     // paid), so a lead never shows twice.
@@ -487,7 +525,9 @@ export function moneyLine(referral, rows, plan = V3_PLAN, facts = referralFacts(
   if (live.length === 0) {
     if (notPaid) return notPaid;
     if (state.signed) return `Signed. ${earningsFooter(new Set([facts.company]))}`;
-    if (state.closed || facts.qualified === 'No') return 'Closed before any pay was earned.';
+    if (state.closed) return 'Closed before any pay was earned.';
+    // Qualified No with no close: the case is still open, so the words never say it closed.
+    if (facts.qualified === 'No') return notQualifiedWords(facts.company);
     if (facts.company === STAFFING) return staffingNotYetLine(plans.staffing, facts);
     return facts.company === HEALTHFIRST ? notYetLine(plans.healthFirst, facts) : '';
   }
