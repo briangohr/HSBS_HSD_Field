@@ -91,7 +91,10 @@ export function sanitizeReferral(raw) {
   const doctorName = s(row.doctorName, 120) || s(row.doctor, 120);
   if (!id) return null;
   const source = Array.isArray(row.lines) ? row.lines : Array.isArray(row.cases) ? row.cases : [];
-  const lines = source.slice(0, 20).map(sanitizeLine).filter(Boolean);
+  // Every case line, no per-referral cap (Codex Field audit 11/28/2026, finding 1). The read
+  // already fails an answer over CASE_READ_MAX (5,000) lines or 4 MB, so a cap here only
+  // dropped real cases: a signed case in slot 21 read as In progress.
+  const lines = source.map(sanitizeLine).filter(Boolean);
   const history = Array.isArray(row.history) ? row.history.slice(-50).map(sanitizeHistory).filter(Boolean) : [];
   // The field app has one route: the partner calls first. Anything else is blank.
   const route = row.route === 'Partner' ? 'Partner' : '';
