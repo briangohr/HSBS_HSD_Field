@@ -779,6 +779,29 @@ The client refuses before posting: a list off the allowlist, `top` over 500, a `
 address, more than 20 addresses, or a subject with a line break. `src/lib/gateway-fake.mjs` is the
 in-memory store with the same four operations and fault injection that job tests use.
 
+### The live flow (TEST proven 11/29/2026)
+
+"HSBS GW Field gateway (new site)" is built by `docs/build/gateway/build_gateway_package.py` from
+`docs/build/gateway/allowlist.json`. To change a list or column, edit the allowlist, rebuild with
+`--update`, and import as Update onto that flow only. An Update import turns the flow Off; turn
+it back On. The trigger URL stays the same. The build refuses `createArray()` with no
+arguments and `removeProperty()` on a name with a dot, because both import fine and then fail
+at run time. A failure inside `read` answers 502 `failed`. A failure before the mail step in
+`send` answers 400 `failed` (no mail went out).
+
+G0 probe on TEST rows (Field Send Log rows 1 to 3, Gateway Mail Allow holding only Brian's own
+address), all passed: wrong secret 401; list, column and op off the allowlist 403 or 400;
+create; patch with the current etag; patch with an old etag 412; missing row 404; `eq`, `ne`
+and `ID gt` paging with the right `next`; two `gt` clauses, a negative id and `skip` 400;
+reads of Routing, Referrals, Service Cases, Rep Roster and Field Settings return only allowlisted
+keys and no `odata` keys; a send with any address off the allow list 403 and nothing sent; one
+TEST mail to Brian 200. Run history shows "Content not shown due to security configuration" for
+the trigger and the secret step. Reads took about 2 to 4 s, writes 1 to 3 s.
+
+No caller yet: `GATEWAY_ENABLED` and `INTRO_CODE_ENABLED` stay off and `GATEWAY_FLOW_URL` and
+`GATEWAY_SECRET` are not set in Vercel. The secret is rotated (new package, Update import)
+before the URL and secret move into Vercel.
+
 ### Intro job (`POST /api/jobs/intro`, lean rebuild U1)
 
 A timer flow posts here every 2 minutes with header `X-Job-Secret` and no body. It replaces the

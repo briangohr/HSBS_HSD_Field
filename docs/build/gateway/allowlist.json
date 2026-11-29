@@ -1,0 +1,40 @@
+{
+  "_note": "Lists and columns the HSBS GW Field gateway flow allows, per op. Read also allows ID in where. Keys are SharePoint internal names. No Referral Key, Link Key or roster key on any list. Edit here, rebuild the package, re-import.",
+  "_mailAllowGuid": "24aa5fc8-10c9-4ec9-b1be-310ad05b4712",
+  "Referrals": {
+    "guid": "10dd7688-979c-4710-92a9-472ef6486d86",
+    "read": ["Title", "Created", "Source", "Route", "Solutions", "Partner", "Test", "PracticeName", "JDEAccount", "State", "CustomerName", "CustomerEmail", "CustomerPhone", "Doctor_x0020_Cell", "Preferred_x0020_Contact", "Contact_x0020_Instructions", "Note", "PVAName", "PVApermission", "Referring_x0020_Rep", "Referring_x0020_Rep_x0020_Email", "Introduced_x0020_On", "Intro_x0020_Tries", "Next_x0020_Update_x0020_Due", "Last_x0020_Notified_x0020_Status"],
+    "create": [],
+    "patch": ["Introduced_x0020_On", "Next_x0020_Update_x0020_Due", "Last_x0020_Notified_x0020_Status", "Intro_x0020_Tries"]
+  },
+  "Service Cases": {
+    "guid": "248a4afc-55f8-485d-90a3-33c772be7c56",
+    "read": ["Title", "ReferralId", "Owner", "Receivername", "Receiveremail", "Service", "Status", "Dispatch", "Stage", "Test"],
+    "create": ["Title", "ReferralId", "Owner", "Receivername", "Receiveremail", "Service", "Status", "Dispatch", "Stage", "Test"],
+    "patch": ["Status", "Dispatch"]
+  },
+  "Routing": {
+    "guid": "9057a2b8-8630-4b82-91fb-4e269b2b6dfe",
+    "read": ["Title", "Company", "Primaryname", "Primaryemail", "Backupname", "Backupemail", "Independent", "Verified", "Greeting", "ShowState"],
+    "create": [],
+    "patch": []
+  },
+  "Rep Roster": {
+    "guid": "64e896e9-7fae-4448-a4b0-f6fe18013f3c",
+    "read": ["RepEmail", "Role"],
+    "create": [],
+    "patch": []
+  },
+  "Field Settings": {
+    "guid": "45c9e934-70a6-48be-9c92-206d123ba827",
+    "read": ["Title", "Value"],
+    "create": [],
+    "patch": []
+  },
+  "Field Send Log": {
+    "guid": "118b7a0c-5c26-47cc-a6dd-2385812231df",
+    "read": ["Title", "Kind", "CaseId", "Result", "Tries", "LastTry", "Note"],
+    "create": ["Title", "Kind", "CaseId", "Result", "Tries", "LastTry", "Note"],
+    "patch": ["Kind", "CaseId", "Result", "Tries", "LastTry", "Note"]
+  }
+}
