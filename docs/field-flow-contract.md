@@ -786,7 +786,10 @@ in-memory store with the same four operations and fault injection that job tests
 `--update`, and import as Update onto that flow only. An Update import turns the flow Off; turn
 it back On. The trigger URL stays the same. The build refuses `createArray()` with no
 arguments and `removeProperty()` on a name with a dot, because both import fine and then fail
-at run time. A failure inside `read` answers 502 `failed`. A failure before the mail step in
+at run time. It also refuses a create, patch or send that may retry: a call that timed out
+may have worked, and the connector's own retry would write or mail twice, so these actions
+use `retryPolicy` none and the caller gets "maybe". The live flow gets this with the secret
+rotation import, before anything calls it. A failure inside `read` answers 502 `failed`. A failure before the mail step in
 `send` answers 400 `failed` (no mail went out).
 
 G0 probe on TEST rows (Field Send Log rows 1 to 3, Gateway Mail Allow holding only Brian's own

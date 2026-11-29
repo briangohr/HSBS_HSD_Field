@@ -9,9 +9,11 @@ Without --update the package can only create a new flow. With --update the impor
 offers "Update": pick exactly "HSBS GW Field gateway (new site)" there. An Update import turns
 the flow Off; turn it back On. The trigger URL stays the same.
 
-Two Power Automate traps the build refuses (both failed live on 11/29/2026):
-- createArray() with no arguments fails at run time. Use json('[]').
-- removeProperty() refuses a property name with a dot (odata.etag). Rename first.
+What the build refuses:
+- createArray() with no arguments fails at run time. Use json('[]'). (Failed live 11/29/2026.)
+- removeProperty() refuses a property name with a dot (odata.etag). Rename first. (Same.)
+- A create, patch or send that may retry. A timed-out call may have worked, and a retry would
+  write or mail twice (Microsoft Learn, Office 365 Outlook connector, timeouts).
 
 The secret is read from a file and written only into the package. Never print it.
 Contract: docs/field-flow-contract.md, "HSBS GW". Allowlist: allowlist.json beside this file.
@@ -178,6 +180,10 @@ patch_actions.update({
 })
 patch_actions['Merge_fail']['runAfter'] = {'Merge_row': BAD}
 
+# A write or send that timed out may have happened. The connector's default retry would then
+# write or mail twice, so these never retry: the caller gets "maybe" and decides.
+NO_RETRY = ('Create_row', 'Merge_row', 'Send_mail')
+
 # ---- send ----
 ALLOW_URI = f"concat('_api/web/lists(guid''', '{ALLOW['_mailAllowGuid']}', ''')/items?$select=Title&$top=500')"
 send_actions = {
@@ -202,6 +208,9 @@ send_actions = {
     'Send_failed': cond({'equals': [True, True]}, {'Send_502': respond(502, {'ok': False, 'error': 'maybe'}, {}), 'Send_502_stop': stop({'Send_502': OK})}, {}, {'Send_mail': BAD}),
     'Send_200': respond(200, {'ok': True}, {'Send_mail': OK}),
 }
+
+for actions, name in ((create_actions, 'Create_row'), (patch_actions, 'Merge_row'), (send_actions, 'Send_mail')):
+    actions[name]['inputs']['retryPolicy'] = {'type': 'none'}
 
 lists = {k: v for k, v in ALLOW.items() if not k.startswith('_')}
 
@@ -262,6 +271,17 @@ def check(defn):
                 walk(case.get('actions', {}))
             walk(a.get('default', {}).get('actions', {}))
     walk(defn['actions'])
+    found = {}
+    def find(actions):
+        for name, a in actions.items():
+            found[name] = a
+            find(a.get('actions', {}))
+            find(a.get('else', {}).get('actions', {}))
+            for case in a.get('cases', {}).values():
+                find(case.get('actions', {}))
+    find(defn['actions'])
+    for name in NO_RETRY:
+        assert found[name]['inputs'].get('retryPolicy') == {'type': 'none'}, f'{name} must not retry'
     dupes = {n for n in names if names.count(n) > 1}
     assert not dupes, f'action names must be unique across the flow: {sorted(dupes)}'
 
