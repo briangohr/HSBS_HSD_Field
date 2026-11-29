@@ -73,7 +73,10 @@ describe('the signed mapping', () => {
 
   test('a referral is signed when any case is won and closed when every case is', () => {
     assert.equal(referralOutcome({ lines: [{ status: 'Meeting set' }, { status: 'complete' }] }), 'signed');
-    assert.equal(referralOutcome({ lines: [{ status: 'Not moving forward' }, { status: 'Hand back to HSBS' }] }), 'closed');
+    assert.equal(referralOutcome({ lines: [{ status: 'Not moving forward' }, { status: 'Not a Fit' }] }), 'closed');
+    // Signed r5: a hand-back is Parked, never Closed, even beside a lost case.
+    assert.equal(referralOutcome({ lines: [{ status: 'Not moving forward' }, { status: 'Hand back to HSBS' }] }), 'parked');
+    assert.equal(referralOutcome({ lines: [{ status: 'Meeting set' }, { status: 'Hand back to HSBS' }] }), 'inProgress');
     assert.equal(referralOutcome({ lines: [{ status: 'Not moving forward' }, { status: 'Closed' }] }), 'inProgress');
     assert.equal(referralOutcome({ lines: [] }), 'inProgress');
     assert.equal(referralOutcome({ closed: true, lines: [{ status: 'Meeting set' }] }), 'closed');
@@ -92,7 +95,7 @@ function views(raw) {
   return { bucket: track.bucket, chip: lead.chip, tone: lead.tone, earnings: summary.pendingLines.map((l) => l.status), upTo: summary.upTo, money };
 }
 
-const TONE = { signed: 'signed', closed: 'closed', inProgress: 'open' };
+const TONE = { signed: 'signed', closed: 'closed', parked: 'parked', inProgress: 'open' };
 
 describe('one case, one reading on Track, the lead screen and My Earnings', () => {
   test('Codex row 1: lower-case close won is signed everywhere', () => {
@@ -122,11 +125,11 @@ describe('one case, one reading on Track, the lead screen and My Earnings', () =
     assert.match(v.money, /^Signed\./);
   });
 
-  test('a hand-back is Parked; with no revisit date it reads closed everywhere', () => {
+  test('a hand-back is Parked under signed r5, never Closed, and promises no pay (post-merge P1a)', () => {
     for (const status of ['Hand back to HSBS', 'Returned to HSBS', 'Handed back', 'Held']) {
       const v = views(ref('R4', { status }));
-      assert.deepEqual([v.bucket, v.tone, v.chip, v.earnings, v.upTo], ['closed', 'closed', 'Closed: handed back to HSBS', [], 0], status);
-      assert.equal(v.money, 'Closed before any pay was earned.', status);
+      assert.deepEqual([v.bucket, v.tone, v.chip, v.earnings, v.upTo], ['parked', 'parked', 'Handed back to HSBS', ['Handed back to HSBS. No pay is promised while HSBS has the lead.'], 0], status);
+      assert.equal(v.money, 'Handed back to HSBS. No pay is promised while HSBS has the lead.', status);
     }
   });
 

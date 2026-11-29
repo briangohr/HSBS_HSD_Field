@@ -77,7 +77,7 @@ const withCases = (n, signed) =>
 describe('Track past 100 case lines', () => {
   test('110 case lines: In progress and Signed are the true totals', () => {
     const d = decorateReferrals(withCases(110, 40), TODAY);
-    assert.deepEqual(d.counts, { sent: 110, inProgress: 70, signed: 40, closed: 0 });
+    assert.deepEqual(d.counts, { sent: 110, inProgress: 70, signed: 40, closed: 0, parked: 0 });
   });
 
   test('a referral with two lines past line 100 still reads both', () => {

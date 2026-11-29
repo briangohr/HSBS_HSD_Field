@@ -46,9 +46,9 @@ describe('status words (the spec table)', () => {
       ['Not moving forward', 'Closed: not moving forward'],
       ['Closed - Lost', 'Closed: not moving forward'],
       ['Already a customer', 'Closed: already a customer'],
-      ['Hand back to HSBS', 'Closed: handed back to HSBS'],
-      ['Returned to HSBS', 'Closed: handed back to HSBS'],
-      ['Held', 'Closed: handed back to HSBS'],
+      ['Hand back to HSBS', 'Handed back to HSBS'],
+      ['Returned to HSBS', 'Handed back to HSBS'],
+      ['Held', 'Handed back to HSBS'],
       ['Not a Fit', 'Closed: not a fit'],
       // Plain Closed is not an outcome (signed mapping): the case reads open.
       ['Closed', "Waiting on HealthFirst's update"],

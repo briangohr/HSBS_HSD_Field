@@ -262,6 +262,8 @@ export async function listReferrals(key) {
  *
  * Fail closed, never a short count: `cases` that is not a list, more than CASE_READ_MAX
  * lines, or a line whose `referralId` matches none of the referrals is a failed read.
+ * CASE_READ_MAX counts every case line in the answer, top-level `cases` and the lines nested
+ * on each referral alike, in the older shape too (Codex post-merge review of PR 71).
  * Each line's `statusLog` (its case's Status Log text) is read into the referral's
  * `history`, newest 50 lines kept, and left off the line (status-log.mjs).
  * With `reached`, a referral that carries no `reached` gets it from its lines (a line
@@ -272,8 +274,9 @@ export async function listReferrals(key) {
  * @returns {unknown[]}
  */
 export function attachCases(referrals, cases, opts = {}) {
+  if (cases !== undefined && !Array.isArray(cases)) throw new ReferralAppWriteError(200);
+  if ((cases?.length ?? 0) + nestedCaseCount(referrals) > CASE_READ_MAX) throw new ReferralAppWriteError(200);
   if (cases === undefined) return referrals;
-  if (!Array.isArray(cases) || cases.length > CASE_READ_MAX) throw new ReferralAppWriteError(200);
   /** @type {Map<string, unknown[]>} */
   const byId = new Map();
   for (const r of referrals) {
@@ -304,6 +307,26 @@ export function attachCases(referrals, cases, opts = {}) {
     }
     return out;
   });
+}
+
+/**
+ * The case lines nested on the referrals themselves (the older shape, or lines 1F sent on a
+ * referral beside top-level `cases`). Every reader picks one list per referral (`lines` or
+ * `cases`, which one first differs by reader), so the larger of the two is counted: no list
+ * any reader keeps can slip past CASE_READ_MAX. A nested value that is not a list holds no
+ * line any reader keeps.
+ * @param {unknown} referrals
+ */
+export function nestedCaseCount(referrals) {
+  let n = 0;
+  for (const r of Array.isArray(referrals) ? referrals : []) {
+    if (!r || typeof r !== 'object' || Array.isArray(r)) continue;
+    const row = /** @type {Record<string, unknown>} */ (r);
+    const lines = Array.isArray(row.lines) ? row.lines.length : 0;
+    const cases = Array.isArray(row.cases) ? row.cases.length : 0;
+    n += Math.max(lines, cases);
+  }
+  return n;
 }
 
 /** A line without its raw Status Log, which is read once into `history`. @param {unknown} line */
@@ -391,7 +414,13 @@ export async function listTeam(key) {
   // FT-4: a signed-up member's case lines come once beside their referrals. Put them back
   // on each referral, with `reached` worked out from them (see attachCases).
   const team = body.team.map((m) => {
-    if (!m || typeof m !== 'object' || Array.isArray(m) || m.cases === undefined) return m;
+    if (!m || typeof m !== 'object' || Array.isArray(m)) return m;
+    // The older shape (lines nested on each referral, no member `cases`) is bounded too: more
+    // than CASE_READ_MAX lines for one member is a failed call (Codex post-merge review of PR 71).
+    if (m.cases === undefined) {
+      if (nestedCaseCount(m.referrals) > CASE_READ_MAX) throw new ReferralAppWriteError(200);
+      return m;
+    }
     if (!Array.isArray(m.referrals)) throw new ReferralAppWriteError(200);
     const { cases, ...rest } = m;
     return { ...rest, referrals: attachCases(m.referrals, cases, { reached: true }) };

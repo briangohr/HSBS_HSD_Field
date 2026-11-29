@@ -50,8 +50,8 @@ test('status words are the same stored values everywhere, and old values still d
   assert.equal(view.referrals[0].lines[0].status, 'Won');
   assert.equal(view.referrals[0].bucket, 'signed');
   assert.equal(view.referrals[0].history[0].label, 'Nov 2. Unitas: Hand back to HSBS');
-  assert.equal(view.referrals[1].lines[0].status, 'Hand back to HSBS');
-  assert.equal(view.referrals[1].bucket, 'closed');
+  assert.equal(view.referrals[1].lines[0].status, 'Handed back to HSBS');
+  assert.equal(view.referrals[1].bucket, 'parked');
   assert.equal(isHandedBackStatus('Returned to HSBS'), true);
   assert.equal(isHandedBackStatus('Hand back to HSBS'), true);
   assert.equal(isHandedBackStatus('Return to HSBS'), false);

@@ -13,10 +13,15 @@
 // - Activity is not status. "No change this week" and "Trying to reach" never move a case up.
 // - Qualified follows decision 146: reached, with no active Doesn't qualify marker
 //   (Qualified No). A qualified case that is later lost still counts as qualified.
-// - Closing outcomes are won, lost and parked only. Plain "Closed" is not an outcome: it is
+// - Outcomes are won, lost and parked only. Plain "Closed" is not an outcome: it is
 //   unclassified and reads as still open until the partner names one of the three.
-// - Complete is Closed Won. Hand back to HSBS is Parked; with no revisit date it is Closed
-//   Lost. 1F sends no revisit date on a case, so a handed back case reads closed.
+// - Complete is Closed Won. Hand back to HSBS is Parked (signed r5, 11/28/2026): a hand-back
+//   stays Parked with or without a revisit date, and a dateless one is an HSBS cleanup item.
+//   Parked is its own read-side state, never Closed and never a win or a loss. Only HSBS
+//   recording Closed Lost on the case ends it (Codex post-merge review of PR 72, P1a).
+// - A case is reached when its stage is at or past Qualified, Qualified Yes is stored, or its
+//   Talked To Doctor is "Yes" (Codex post-merge review of PR 72, P1b). "No change this week"
+//   keeps that evidence; it never erases it.
 
 /** The rungs, lowest first. Parked sits beside them, never above or below. */
 export const RUNGS = Object.freeze(['sent', 'qualified', 'demo', 'quote', 'won', 'lost']);
@@ -127,13 +132,16 @@ const RANK = { sent: 1, qualified: 2, demo: 3, quote: 4, won: 5 };
 
 /**
  * What one case line is. `line` is a sanitized Track line (track.mjs sanitizeLine) or a raw
- * 1F case: its Partner Status is `status`, else `partnerStatus`.
- * @param {{ status?: unknown, partnerStatus?: unknown, qualified?: unknown, closedReason?: unknown } | null | undefined} line
+ * 1F case: its Partner Status is `status`, else `partnerStatus`. `talkedToDoctor` is the
+ * case's Talked To Doctor answer as stored.
+ * @param {{ status?: unknown, partnerStatus?: unknown, qualified?: unknown, closedReason?: unknown, talkedToDoctor?: unknown } | null | undefined} line
  * @returns {{
  *   rung: '' | 'sent' | 'qualified' | 'demo' | 'quote' | 'won' | 'lost' | 'parked',
  *   outcome: '' | 'won' | 'lost' | 'parked',
  *   closed: boolean,
+ *   parked: boolean,
  *   reached: boolean,
+ *   contacted: boolean,
  *   qualified: boolean,
  *   notQualifiedMark: boolean,
  *   notQualifiedClose: boolean,
@@ -145,6 +153,8 @@ export function caseOutcome(line) {
   const status = typeof l.status === 'string' && l.status.trim() ? l.status : typeof l.partnerStatus === 'string' ? l.partnerStatus : '';
   const stored = typeof l.qualified === 'string' ? l.qualified.trim() : '';
   const closedReason = typeof l.closedReason === 'string' ? l.closedReason.trim() : '';
+  // Talked To Doctor "Yes" on the case is contact evidence (signed mapping: Yes is Qualified).
+  const talked = typeof l.talkedToDoctor === 'string' && l.talkedToDoctor.trim() === 'Yes';
   // A Doesn't qualify marker: Qualified No as stored.
   const notQualifiedMark = stored === 'No';
   // Closed as not qualified: Qualified No and Closed Reason Not qualified, both stored (spec
@@ -153,18 +163,28 @@ export function caseOutcome(line) {
   let rung = rungOf(status);
   // Qualified "Yes" on the case is the Qualified rung (signed mapping), so a case with no
   // stage past first contact still reads qualified when the partner stored Yes.
-  if (stored === 'Yes' && (rung === '' || rung === 'sent') && !isUnclassifiedWord(status)) rung = 'qualified';
+  // Talked To Doctor "Yes" is the same rung, so "No change this week" never drops it. That
+  // inferred lift never applies over a Qualified No mark: the contact still counts as
+  // reached, but the case does not climb to the Qualified rung (decision 146). A stage the
+  // partner named past Qualified stands as named.
+  if ((stored === 'Yes' || (talked && !notQualifiedMark)) && (rung === '' || rung === 'sent') && !isUnclassifiedWord(status)) rung = 'qualified';
   if (notQualifiedClose && rung !== 'won') rung = 'lost';
   const outcome = rung === 'won' || rung === 'lost' || rung === 'parked' ? rung : '';
-  // The partner reached the customer: a stage at or past Qualified, or Qualified Yes stored.
-  // A lost or parked case was reached only when Qualified Yes says so.
-  const reached = (RANK[rung] ?? 0) >= RANK.qualified || stored === 'Yes';
+  // The partner reached the customer: a stage at or past Qualified, Qualified Yes stored, or
+  // Talked To Doctor Yes. A lost or parked case was reached only when one of those says so.
+  const reached = (RANK[rung] ?? 0) >= RANK.qualified || stored === 'Yes' || talked;
+  // Contact the partner reported itself: a Partner Status at or past Qualified, or Talked To
+  // Doctor Yes, never the stored Qualified answer. My Earnings words "reaches" and "confirms
+  // the lead qualifies" as two steps, so it reads contact and the Qualified answer apart.
+  const contacted = (RANK[rungOf(status)] ?? 0) >= RANK.qualified || talked;
   return {
     rung,
     outcome,
-    // Parked with no revisit date is Closed Lost (ladder v6). 1F sends none, so it closes.
-    closed: outcome !== '',
+    // Closed is won or lost only. Parked is not closed (signed r5): HSBS still owns it.
+    closed: outcome === 'won' || outcome === 'lost',
+    parked: outcome === 'parked',
     reached,
+    contacted,
     // Decision 146: reached, with no active Doesn't qualify marker.
     qualified: reached && !notQualifiedMark,
     notQualifiedMark,
@@ -175,15 +195,25 @@ export function caseOutcome(line) {
 
 /**
  * Where a referral stands on Track: 'signed' when any case is won (or 1F's `signed` flag),
- * 'closed' when every case is closed (or 1F's `closed` flag), else 'inProgress'. A referral
- * with no case yet is in progress.
+ * 'closed' when every case is won or lost (or 1F's `closed` flag, unless a case is handed
+ * back), 'parked' when no case is
+ * open and at least one is handed back (signed r5: HSBS owns it, it is not closed), else
+ * 'inProgress'. A referral with no case yet is in progress.
  * @param {{ signed?: boolean, closed?: boolean, lines?: unknown[] }} row
- * @returns {'signed' | 'closed' | 'inProgress'}
+ * @returns {'signed' | 'closed' | 'parked' | 'inProgress'}
  */
 export function referralOutcome(row) {
   const lines = Array.isArray(row?.lines) ? row.lines : [];
   const outcomes = lines.map((line) => caseOutcome(/** @type {any} */ (line)));
   if (row?.signed === true || outcomes.some((o) => o.outcome === 'won')) return 'signed';
-  if (row?.closed === true || (outcomes.length > 0 && outcomes.every((o) => o.closed))) return 'closed';
+  // 1F's old `closed` flag closes a referral only when no case on it is handed back. A
+  // hand-back closes only when HSBS records a loss on the case (signed r5), so an explicit
+  // hand-back wins over the flag and the cases decide (Codex desk review of PR 73, P1 2).
+  const flagClosed = row?.closed === true && !outcomes.some((o) => o.parked);
+  if (flagClosed || (outcomes.length > 0 && outcomes.every((o) => o.closed))) return 'closed';
+  if (outcomes.length > 0 && outcomes.every((o) => o.closed || o.parked)) return 'parked';
   return 'inProgress';
 }
+
+/** Track's words for a handed-back case or referral (signed r5): never Closed. */
+export const HANDED_BACK_WORDS = 'Handed back to HSBS';

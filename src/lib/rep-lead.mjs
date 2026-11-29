@@ -15,8 +15,10 @@
 //   Proposal or agreement sent                        HealthFirst sent a proposal
 //   No change this week                               HealthFirst is working on it
 //   Signed, Won, Complete, or `signed` true           Signed and billed
-//   Not moving forward, Hand back to HSBS, Not a
-//   Fit, or `closed`                                  Closed: [reason], or Closed
+//   Not moving forward, Not a Fit, or `closed`        Closed: [reason], or Closed
+//   Hand back to HSBS, Returned to HSBS, Handed
+//   back, Held                                        Handed back to HSBS (never Closed:
+//                                                     signed r5 keeps a hand-back Parked)
 //   A word the signed mapping does not hold (plain
 //   Closed included) on an open case                  Waiting on HealthFirst's update
 //   Anything else                                     its existing display words
@@ -40,7 +42,7 @@
 
 import { decorateReferrals, isNotQualifiedClose, officeName, sanitizeReferral, shortDate, todayInNewYork } from './track.mjs';
 import { displayStatus, displayStatusText } from './partner-status-words.mjs';
-import { caseOutcome } from './case-outcome.mjs';
+import { HANDED_BACK_WORDS, caseOutcome } from './case-outcome.mjs';
 import { companyName, keyForSolutions } from './rep-companies.mjs';
 
 export const SIGNED_WORDS = 'Signed and billed';
@@ -117,7 +119,8 @@ function mapped(t, co) {
   if (/^(signed|won|closed - won|close won|closed won|complete)\b/.test(x)) return signedWords(co);
   if (/^(not moving forward|closed - lost|close loss|closed lost|closed no sale|lost)\b/.test(x)) return 'Closed: not moving forward';
   if (/^already a customer\b/.test(x)) return 'Closed: already a customer';
-  if (/^(hand back to hsbs|handed back to hsbs|handed back|returned to hsbs|held)$/.test(x)) return 'Closed: handed back to HSBS';
+  // A hand-back is Parked (signed r5), never Closed: HSBS has the lead back.
+  if (/^(hand back to hsbs|handed back to hsbs|handed back|returned to hsbs|held)$/.test(x)) return HANDED_BACK_WORDS;
   if (/^not a fit$/.test(x)) return 'Closed: not a fit';
   // The partner page's qualify choices (11/20/2026): "Qualified", "Disqualified, ...",
   // "Demo set".
@@ -266,7 +269,7 @@ export function entryCompany(h, row, main) {
 export const isStaffingCompany = (company) => isStaffing(company);
 
 /**
- * The status chip: words and a tone ('open', 'signed' or 'closed').
+ * The status chip: words and a tone ('open', 'signed', 'closed' or 'parked').
  * @param {NonNullable<ReturnType<typeof sanitizeReferral>>} row
  * @param {string} bucket from decorateReferrals
  */
@@ -274,6 +277,9 @@ export function chipFor(row, bucket) {
   const line = mainLine(row);
   const company = lineCompany(line);
   if (bucket === 'signed') return { words: signedWords(company), tone: 'signed' };
+  // No case open and one handed back to HSBS (signed r5): Parked, never Closed, so the lead
+  // screen never says there is nothing more to do (Codex post-merge review of PR 72, P1a).
+  if (bucket === 'parked') return { words: HANDED_BACK_WORDS, tone: 'parked' };
   const o = caseOutcome(line);
   const close = closeWordsFor(row);
   if (close && (o.notQualifiedClose || bucket === 'closed')) return { words: close, tone: 'closed' };
@@ -281,6 +287,8 @@ export function chipFor(row, bucket) {
   // The main case is lost or handed back while another case is still open: the chip speaks
   // for the main case, as it always has.
   if (o.closed) return { words: words.startsWith('Closed') ? words : 'Closed', tone: 'closed' };
+  // The main case is handed back while another case is open: it says so, and stays open.
+  if (o.parked) return { words: HANDED_BACK_WORDS, tone: 'open' };
   if (bucket === 'closed') return { words: 'Closed', tone: 'closed' };
   // No line yet, or a case with no partner status yet: sent, to the line's company.
   if (!line || !line.status) return { words: `Sent to ${company}`, tone: 'open' };
@@ -304,6 +312,7 @@ export function chipFor(row, bucket) {
 export function nextWords(chip, company) {
   if (chip.tone === 'signed') return 'Nothing more to do. The office signed.';
   if (chip.tone === 'closed') return 'Nothing more to do. This referral is closed.';
+  if (chip.tone === 'parked') return 'HSBS has this lead back and decides the next step.';
   const w = chip.words;
   if (w === `Sent to ${company}`) return `${company} reaches out to the office.`;
   if (w === `${company} is reaching out`) return `${company} keeps trying to reach the office.`;
@@ -317,7 +326,7 @@ export function nextWords(chip, company) {
  * @typedef {{ on: string, label: string }} Step
  * @typedef {{
  *   id: string, office: string, sentLabel: string, company: string, companyLine?: string, chip: string,
- *   tone: 'open' | 'signed' | 'closed', stale: string, steps: Step[],
+ *   tone: 'open' | 'signed' | 'closed' | 'parked', stale: string, steps: Step[],
  *   contact?: string, update?: { on: string, text: string }, lastUpdated?: string, next?: string
  * }} Lead
  */

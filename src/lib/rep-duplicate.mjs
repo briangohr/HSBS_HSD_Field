@@ -65,7 +65,12 @@ export function findOpenDuplicate(list, send, today = todayInNewYork()) {
     const open =
       row.lines.length === 0
         ? company === 'HealthFirst'
-        : row.lines.some((l) => lineKey(l) === company && !caseOutcome(l).closed);
+        : row.lines.some((l) => {
+            // A handed-back case (signed r5) is with HSBS, not the partner, so it is not open
+            // for this warning, as before the classifier split Parked from Closed.
+            const o = caseOutcome(l);
+            return lineKey(l) === company && !o.closed && !o.parked;
+          });
     if (!open) continue;
     return { office: officeName(row), sentLabel: view.sentLabel, company: companyName(company) || company };
   }

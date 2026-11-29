@@ -6,7 +6,8 @@
 // id: a title (HSBS-…) is the stable id when the list sent one.
 
 import { displayStatus, displayStatusText } from './partner-status-words.mjs';
-import { caseOutcome, referralOutcome } from './case-outcome.mjs';
+import { HANDED_BACK_WORDS, caseOutcome, referralOutcome } from './case-outcome.mjs';
+import { companyName, keyForSolutions } from './rep-companies.mjs';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -133,6 +134,10 @@ function sanitizeLine(raw) {
   for (const key of ['solutions', 'practiceType', 'qualified', 'notQualifiedReason', 'closedReason']) {
     if (typeof row[key] === 'string') line[key] = s(row[key], 120);
   }
+  // The case's Talked To Doctor answer, kept only when sent, so the one classifier counts a
+  // "No change this week" case with Talked To Doctor Yes as reached (Codex post-merge review
+  // of PR 72, P1b). A stored choice, never words.
+  if (typeof row.talkedToDoctor === 'string') line.talkedToDoctor = s(row.talkedToDoctor, 40);
   return line;
 }
 
@@ -172,9 +177,10 @@ export function isNotQualifiedClose(line) {
 }
 
 /**
- * Signed, closed or in progress, from the one case classifier (case-outcome.mjs, the signed
- * mapping), so Track's tiles, the lead screen and My Earnings read a case the same way:
- * signed when any case is won, closed when every case is won, lost or parked.
+ * Signed, closed, parked or in progress, from the one case classifier (case-outcome.mjs, the
+ * signed mapping), so Track's tiles, the lead screen and My Earnings read a case the same
+ * way: signed when any case is won, closed when every case is won or lost, parked when no
+ * case is open and one is handed back to HSBS (signed r5, never Closed).
  * @param {ReturnType<typeof sanitizeReferral>} row
  */
 export function bucketOf(row) {
@@ -209,14 +215,26 @@ function routeLabel(row) {
 }
 
 /**
- * A line's status in Track's words. A won case always reads as won, so Complete (which the
- * partner page still shows as "Meeting held") and any letter case of a won word agree with
- * the Signed tile (signed mapping LTI-SHARED-011 r4).
- * @param {{ status: string }} line
+ * A line's status in Track's words, from the one case classifier, so `lines[].status` never
+ * disagrees with the tiles or the lead screen (Codex post-merge review of PR 72, P1c):
+ * - a won case always reads as won, so Complete (which the partner page still shows as
+ *   "Meeting held") and any letter case of a won word agree with the Signed tile;
+ * - a handed-back case reads "Handed back to HSBS", never Closed (signed r5);
+ * - a word the signed mapping does not hold (plain "Closed", say) is no outcome, so when its
+ *   display words would read closed or signed it reads "Waiting on <company>'s update", as
+ *   the lead screen's chip does.
+ * @param {{ status: string, company: string, solutions?: string }} line
  */
 function lineWords(line) {
   const shown = displayStatus(line.status);
-  return caseOutcome(line).outcome === 'won' && shown !== 'Signed' && shown !== 'Won' ? 'Won' : shown;
+  const o = caseOutcome(line);
+  if (o.outcome === 'won') return shown === 'Signed' || shown === 'Won' ? shown : 'Won';
+  if (o.parked) return HANDED_BACK_WORDS;
+  if (o.unclassified && /^(closed|signed|won)\b/i.test(shown)) {
+    const company = companyName(keyForSolutions(line.solutions) || keyForSolutions(line.company)) || line.company;
+    return `Waiting on ${company}'s update`;
+  }
+  return shown;
 }
 
 /**
@@ -259,6 +277,8 @@ export function decorateReferrals(list, today = todayInNewYork()) {
       inProgress: referrals.filter((row) => row.bucket === 'inProgress').length,
       signed: referrals.filter((row) => row.bucket === 'signed').length,
       closed: referrals.filter((row) => row.bucket === 'closed').length,
+      // Handed back to HSBS (signed r5): not closed, not in progress, HSBS owns it.
+      parked: referrals.filter((row) => row.bucket === 'parked').length,
     },
     referrals,
   };

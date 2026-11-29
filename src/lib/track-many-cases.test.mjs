@@ -23,7 +23,7 @@ test('a signed case in slot 21 counts as signed', () => {
   const raw = referral(20, { company: 'HealthFirst', status: 'Signed', updatedOn: '2026-11-25' });
   assert.equal(sanitizeReferral(raw).lines.length, 21);
   const view = decorateReferrals([raw], TODAY);
-  assert.deepEqual(view.counts, { sent: 1, inProgress: 0, signed: 1, closed: 0 });
+  assert.deepEqual(view.counts, { sent: 1, inProgress: 0, signed: 1, closed: 0, parked: 0 });
   assert.equal(view.referrals[0].bucket, 'signed');
   assert.equal(view.referrals[0].lines.length, 21);
   assert.equal(view.referrals[0].lines[20].status, 'Signed');
@@ -34,7 +34,7 @@ test('an open case in slot 21 keeps a referral in progress when the first 20 are
   const raw = { id: 'HSBS-F901', practiceName: 'TEST Open Late Dental', sentOn: '2026-11-01', lines: [...closed, { company: 'HealthFirst', status: 'Meeting set' }] };
   const view = decorateReferrals([raw], TODAY);
   assert.equal(view.referrals[0].bucket, 'inProgress');
-  assert.deepEqual(view.counts, { sent: 1, inProgress: 1, signed: 0, closed: 0 });
+  assert.deepEqual(view.counts, { sent: 1, inProgress: 1, signed: 0, closed: 0, parked: 0 });
 });
 
 test('a closed case in slot 21 closes a referral whose first 20 cases are closed', () => {
