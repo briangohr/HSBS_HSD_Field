@@ -279,6 +279,33 @@ The TEST manifest, its 2 lines and confirmation `TEST-CONF-1123-1` stay (Kind TE
 drove the by hand flow at once from 3:39 to 3:45 PM, so some steps ran twice; each repeat was a
 designed no-op or refusal. All V8 live facts are builder-recorded.
 
+### V9 Task 5 live: TEST rehearsal of the Nov 30 payout (11/29/2026, times ET)
+
+Run on Brian's 11/29 11:10 AM ruling: run today; turning the by hand flow On and Off and using
+TEST rows is not a pay path change under go criterion 3. No flow edits. TEST rows only,
+`RealPayoutsOn` No throughout, every mail to Brian only. Builder project file:
+`pay-ledger/proof-v34/task5/LIVE_RESULTS_2026-11-29.md`.
+
+| Step | Result |
+|---|---|
+| Baseline: 0 open errors, financial hash 3aaba3b628faab66, real rows hash 3ccedefb11a8beb6 | PASS |
+| By hand On 11:16 AM. List TEST 11:17 AM: Delivered, 19 lines, $1,600, one mail to Brian with CSVs, no real row listed | PASS |
+| Forwarded 11:20 AM | PASS |
+| Paid 11:21 AM | PARTIAL: 15 of 19 Paid. TEST rows 1 to 4 have no Award Key, so Paid cannot match them; they read "Needs a look" and the list stays Forwarded (V9.1) |
+| Resend 11:24 AM: same list mail, financial hash unchanged | PASS |
+| List again 11:26 AM: "nothing to pay" | PASS |
+| Cleanup 11:28 to 11:30 AM: 19 TEST rows back to Waiting with blank batch fields, financial hash 3aaba3b628faab66, 0 open errors, by hand Off | PASS |
+
+V9.1 Finding (fail closed). Four legacy TEST rows (1 to 4, from 11/18) carry no Award Key, so a
+TEST list holding them cannot close Paid. All six real rows (55 to 60, $600) carry keys, so the
+Nov 30 run is not affected. Fix after the payout in its own PR: key or void rows 1 to 4. No pay
+path flow change before the payout.
+
+V9.2 Live now. By hand a4cbb3fe53d19272 Off (modified 11/29 11:30 AM from the On/Off), monthly
+7845d830d479680e Off (modified 11/23 11:29 AM, no runs), `RealPayoutsOn` No, PayoutDate
+2026-11-30. TEST manifest PAY-2026-11-TEST-291117 v1 and confirmation `TEST-CONF-1129-R5` stay
+(Kind TEST). All V9 live facts are builder-recorded.
+
 ## Field site refresh (11/21/2026)
 
 Brian, 11/21/2026: "it should show real dollars. What I will need to create is a file for
