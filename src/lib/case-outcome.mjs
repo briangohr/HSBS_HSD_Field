@@ -16,9 +16,11 @@
 // - Outcomes are won, lost and parked only. Plain "Closed" is not an outcome: it is
 //   unclassified and reads as still open until the partner names one of the three.
 // - Complete is Closed Won. Hand back to HSBS is Parked (signed r5, 11/28/2026): a hand-back
-//   stays Parked with or without a revisit date, and a dateless one is an HSBS cleanup item.
-//   Parked is its own read-side state, never Closed and never a win or a loss. Only HSBS
-//   recording Closed Lost on the case ends it (Codex post-merge review of PR 72, P1a).
+//   stays Parked with or without a revisit date, and a dateless one is flagged
+//   "Parked without a revisit date". The same flag is that Closed Reason, including when
+//   Partner Status is Not moving forward, so that stored case stays Parked. Parked is its
+//   own read-side state, never Closed and never a win or a loss. Only Partner Status
+//   Closed Lost, recorded by HSBS, ends it (Codex post-merge review of PR 72, P1a).
 // - A case is reached when its stage is at or past Qualified, Qualified Yes is stored, or its
 //   Talked To Doctor is "Yes" (Codex post-merge review of PR 72, P1b). "No change this week"
 //   keeps that evidence; it never erases it.
@@ -87,6 +89,12 @@ export const MAPPED_WORDS = Object.freeze({
   held: 'parked', // Field alias: the old stored hand-back Partner Status
 });
 
+/** The r5 cleanup flag on a parked case with no revisit date. */
+export const DATELESS_PARK_FLAG = 'Parked without a revisit date';
+
+/** Partner Status words that mean HSBS recorded Closed Lost. These end the case (signed r5). */
+const RECORDED_LOSS = new Set(['closed lost', 'closed - lost']);
+
 /**
  * A stored word as the table keys it: trimmed, one space, lower case, no closing period, and
  * no meeting or sign date after it ("Meeting set for Nov 20, 2026" is "meeting set").
@@ -134,12 +142,13 @@ const RANK = { sent: 1, qualified: 2, demo: 3, quote: 4, won: 5 };
  * What one case line is. `line` is a sanitized Track line (track.mjs sanitizeLine) or a raw
  * 1F case: its Partner Status is `status`, else `partnerStatus`. `talkedToDoctor` is the
  * case's Talked To Doctor answer as stored.
- * @param {{ status?: unknown, partnerStatus?: unknown, qualified?: unknown, closedReason?: unknown, talkedToDoctor?: unknown } | null | undefined} line
+ * @param {{ status?: unknown, partnerStatus?: unknown, qualified?: unknown, closedReason?: unknown, talkedToDoctor?: unknown, parkedUntil?: unknown } | null | undefined} line
  * @returns {{
  *   rung: '' | 'sent' | 'qualified' | 'demo' | 'quote' | 'won' | 'lost' | 'parked',
  *   outcome: '' | 'won' | 'lost' | 'parked',
  *   closed: boolean,
  *   parked: boolean,
+ *   flagged: boolean,
  *   reached: boolean,
  *   contacted: boolean,
  *   qualified: boolean,
@@ -169,6 +178,12 @@ export function caseOutcome(line) {
   // partner named past Qualified stands as named.
   if ((stored === 'Yes' || (talked && !notQualifiedMark)) && (rung === '' || rung === 'sent') && !isUnclassifiedWord(status)) rung = 'qualified';
   if (notQualifiedClose && rung !== 'won') rung = 'lost';
+  // Signed r5: a park with no revisit date stays Parked and is flagged. A save with no
+  // date is stored as Not moving forward with this Closed Reason, which the lost words
+  // would otherwise read as Closed Lost. Partner Status Closed Lost still ends it.
+  if (closedReason === DATELESS_PARK_FLAG && rung === 'lost' && !RECORDED_LOSS.has(normalWord(status))) rung = 'parked';
+  const revisit = typeof l.parkedUntil === 'string' ? l.parkedUntil.trim() : '';
+  const flagged = rung === 'parked' && !/^\d{4}-\d{2}-\d{2}$/.test(revisit);
   const outcome = rung === 'won' || rung === 'lost' || rung === 'parked' ? rung : '';
   // The partner reached the customer: a stage at or past Qualified, Qualified Yes stored, or
   // Talked To Doctor Yes. A lost or parked case was reached only when one of those says so.
@@ -183,6 +198,8 @@ export function caseOutcome(line) {
     // Closed is won or lost only. Parked is not closed (signed r5): HSBS still owns it.
     closed: outcome === 'won' || outcome === 'lost',
     parked: outcome === 'parked',
+    // Dateless park: an HSBS cleanup item (signed r5), never a loss.
+    flagged,
     reached,
     contacted,
     // Decision 146: reached, with no active Doesn't qualify marker.

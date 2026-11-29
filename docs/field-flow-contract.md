@@ -281,11 +281,14 @@ signed 11/27/2026, with the r5 hand-back rule). Words match in any letter case.
   won case is Signed.
 - Closed Lost: Not moving forward, Close loss, Closed - Lost, Lost, Not a Fit, Closed Lost,
   Closed No Sale (and the older Already a customer). A case with Qualified No and Closed
-  Reason Not qualified is lost too.
+  Reason Not qualified is lost too. Closed Reason `Parked without a revisit date` is not a
+  loss.
 - Parked: Hand back to HSBS, Returned to HSBS, Handed back (and the older Held). Under r5 a
-  hand-back stays Parked with or without a revisit date; a dateless one is an HSBS cleanup
-  item. Parked is never Closed (Codex post-merge review of PR 72, P1a). Only HSBS recording
-  Closed Lost on the case ends it.
+  hand-back stays Parked with or without a revisit date; a dateless one is flagged
+  `Parked without a revisit date` and stays Parked. That same Closed Reason is the flag,
+  including when Partner Status is Not moving forward, so that stored case stays Parked.
+  Parked is never Closed (Codex post-merge review of PR 72, P1a). Only Partner Status
+  Closed Lost, recorded by HSBS, ends it.
 - A referral is Closed when every case is won or lost, or 1F sends `closed` and no case on
   it is handed back (an explicit hand-back wins over the old flag). It is Parked
   (bucket `parked`, `counts.parked`) when no case is open and one is handed back. Track's
