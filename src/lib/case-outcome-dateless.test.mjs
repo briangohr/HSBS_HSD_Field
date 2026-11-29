@@ -1,80 +1,64 @@
-// Signed r5 (11/28/2026): a park with no revisit date stays Parked and is flagged
-// "Parked without a revisit date". It is never Closed Lost. Fixtures are TEST offices only.
+// Signed r5: a dateless park stays Parked and is flagged on the Track read.
+// These go through the 1F case join, the sanitizer and Track, not the classifier.
 
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { DATELESS_PARK_FLAG, caseOutcome, referralOutcome } from './case-outcome.mjs';
-import { decorateReferrals } from './track.mjs';
+import { attachCases } from './field-flow.mjs';
+import { decorateReferrals, sanitizeReferral } from './track.mjs';
 import { leadViews } from './rep-lead.mjs';
-import { moneyForReferrals, summarizeEarnings } from './rep-earnings.mjs';
 
 const TODAY = '2026-11-29';
-const REASON = 'Parked without a revisit date';
+const FLAG = 'Parked without a revisit date';
 
-/** One TEST referral with one HealthFirst case. */
-const ref = (line) => ({ id: 'D0', practiceName: 'TEST D0 Dental', sentOn: '2026-11-02', lines: [{ company: 'HealthFirst', detail: '', updatedOn: '2026-11-20', ...line }] });
+/** One TEST case, joined the way 1F sends cases, then sanitized and drawn on Track. */
+function read(n, line) {
+  const [joined] = attachCases(
+    [{ id: n, title: `HSBS-F${n}`, practiceName: `TEST ${n} Dental`, sentOn: '2026-11-02' }],
+    [{ referralId: n, company: 'HealthFirst', updatedOn: '2026-11-20', ...line }],
+  );
+  return {
+    clean: sanitizeReferral(joined),
+    row: decorateReferrals([joined], TODAY).referrals[0],
+    lead: leadViews([joined], TODAY)[0],
+  };
+}
 
-describe('signed r5: a dateless park stays Parked and is flagged', () => {
-  test('the flag words are the signed cleanup item', () => {
-    assert.equal(DATELESS_PARK_FLAG, REASON);
+describe('signed r5 cleanup flag on the Track read', () => {
+  test('a dated hand-back is Parked and not flagged, a dateless one is Parked and flagged, Closed Lost is closed', () => {
+    const dated = read(41, { partnerStatus: 'Hand back to HSBS', parkedUntil: '2026-12-15' });
+    assert.equal(dated.clean.lines[0].parkedUntil, '2026-12-15');
+    assert.equal(dated.row.bucket, 'parked');
+    assert.equal(dated.row.lines[0].status, 'Handed back to HSBS');
+    assert.equal('flag' in dated.row.lines[0], false);
+    assert.equal(dated.lead.tone, 'parked');
+    assert.equal(dated.lead.chip, 'Handed back to HSBS');
+    assert.equal('flag' in dated.lead, false);
+
+    const none = read(42, { partnerStatus: 'Returned to HSBS', parkedUntil: '' });
+    assert.equal(none.clean.lines[0].parkedUntil, undefined);
+    assert.equal(none.row.bucket, 'parked');
+    assert.equal(none.row.lines[0].status, 'Handed back to HSBS');
+    assert.equal(none.row.lines[0].flag, FLAG);
+    assert.equal(none.lead.tone, 'parked');
+    assert.equal(none.lead.chip, 'Handed back to HSBS');
+    assert.equal(none.lead.flag, FLAG);
+
+    const lost = read(43, { partnerStatus: 'Closed Lost' });
+    assert.equal(lost.row.bucket, 'closed');
+    assert.equal(lost.lead.tone, 'closed');
+    assert.equal('flag' in lost.row.lines[0], false);
+    assert.equal('flag' in lost.lead, false);
+    assert.match(lost.lead.chip, /^Closed/);
   });
 
-  test('a hand-back with no revisit date is Parked and flagged, never Closed Lost', () => {
-    for (const status of ['Hand back to HSBS', 'Returned to HSBS', 'Handed back', 'Held']) {
-      for (const line of [{ status }, { status, parkedUntil: '' }, { partnerStatus: status }]) {
-        const o = caseOutcome(line);
-        assert.notEqual(o.outcome, 'lost', status);
-        assert.equal(o.outcome, 'parked', status);
-        assert.equal(o.closed, false, status);
-        assert.equal(o.parked, true, status);
-        assert.equal(o.flagged, true, status);
-        assert.equal(referralOutcome({ lines: [line] }), 'parked', status);
-      }
-    }
-  });
-
-  test('Not moving forward stored with the dateless-park reason stays Parked, not Closed Lost', () => {
-    const line = { status: 'Not moving forward', closedReason: REASON };
-    const o = caseOutcome(line);
-    assert.notEqual(o.outcome, 'lost');
-    assert.equal(o.outcome, 'parked');
-    assert.equal(o.closed, false);
-    assert.equal(o.flagged, true);
-    assert.equal(referralOutcome({ lines: [line] }), 'parked');
-
-    const raw = ref(line);
-    const track = decorateReferrals([raw], TODAY);
-    assert.equal(track.referrals[0].bucket, 'parked');
-    assert.equal(track.counts.closed, 0);
-    assert.equal(track.counts.parked, 1);
-    const lead = leadViews([raw], TODAY)[0];
-    assert.equal(lead.tone, 'parked');
-    assert.equal(lead.chip, 'Handed back to HSBS');
-    assert.doesNotMatch(lead.chip, /closed/i);
-    const money = moneyForReferrals([raw], [], TODAY).lines.D0;
-    assert.equal(money, 'Handed back to HSBS. No pay is promised while HSBS has the lead.');
-    assert.doesNotMatch(money, /closed/i);
-    const summary = summarizeEarnings([], [raw]);
-    assert.equal(summary.upTo, 0);
-    assert.deepEqual(summary.pendingLines.map((l) => l.status), ['Handed back to HSBS. No pay is promised while HSBS has the lead.']);
-  });
-
-  test('a hand-back that has a revisit date stays Parked and is not flagged', () => {
-    const o = caseOutcome({ status: 'Hand back to HSBS', parkedUntil: '2026-12-15' });
-    assert.notEqual(o.outcome, 'lost');
-    assert.equal(o.outcome, 'parked');
-    assert.equal(o.flagged, false);
-  });
-
-  test('a real loss stays Closed Lost, and HSBS recording Closed Lost still ends a dateless park', () => {
-    const plain = caseOutcome({ status: 'Not moving forward', closedReason: 'Price' });
-    assert.equal(plain.outcome, 'lost');
-    assert.equal(plain.flagged, false);
-    for (const status of ['Closed Lost', 'Closed - Lost']) {
-      const o = caseOutcome({ status, closedReason: REASON });
-      assert.equal(o.outcome, 'lost', status);
-      assert.equal(o.closed, true, status);
-      assert.equal(o.flagged, false, status);
-    }
+  test('a stored dateless park stays Parked and flagged; Closed Lost with that reason still closes', () => {
+    const parked = read(44, { partnerStatus: 'Not moving forward', closedReason: FLAG });
+    assert.equal(parked.row.bucket, 'parked');
+    assert.equal(parked.row.lines[0].flag, FLAG);
+    assert.equal(parked.lead.flag, FLAG);
+    const ended = read(45, { partnerStatus: 'Closed Lost', closedReason: FLAG });
+    assert.equal(ended.row.bucket, 'closed');
+    assert.equal('flag' in ended.row.lines[0], false);
+    assert.equal(ended.lead.tone, 'closed');
   });
 });

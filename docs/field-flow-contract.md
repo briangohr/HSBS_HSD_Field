@@ -249,7 +249,8 @@ answers" below.
 `doctor`), `practiceName` (or `practice`), `sentOn` or `created`, `route` (`Partner`
 only), `closed`, `signed`, and `lines` (or `cases`) with `company`, `status`, `detail`,
 `updatedOn` and the stored choices `solutions`, `practiceType`, `qualified`,
-`notQualifiedReason`, `closedReason`, `talkedToDoctor`, and `history` with `on` and `text`. Anything else, an
+`notQualifiedReason`, `closedReason`, `talkedToDoctor`, `parkedUntil` (a real `yyyy-MM-dd`
+Park Revisit Date, kept only when sent), and `history` with `on` and `text`. Anything else, an
 echoed key included, is dropped. When `doctorName` and `doctor` are both sent,
 `doctorName` wins unless it is blank. The same holds for `practiceName` and `practice`.
 
@@ -287,8 +288,9 @@ signed 11/27/2026, with the r5 hand-back rule). Words match in any letter case.
   hand-back stays Parked with or without a revisit date; a dateless one is flagged
   `Parked without a revisit date` and stays Parked. That same Closed Reason is the flag,
   including when Partner Status is Not moving forward, so that stored case stays Parked.
-  Parked is never Closed (Codex post-merge review of PR 72, P1a). Only Partner Status
-  Closed Lost, recorded by HSBS, ends it.
+  A dateless case's Track line and its lead carry `flag` `Parked without a revisit date`.
+  A case with `parkedUntil` set does not. Parked is never Closed (Codex post-merge review
+  of PR 72, P1a). Only Partner Status Closed Lost, recorded by HSBS, ends it.
 - A referral is Closed when every case is won or lost, or 1F sends `closed` and no case on
   it is handed back (an explicit hand-back wins over the old flag). It is Parked
   (bucket `parked`, `counts.parked`) when no case is open and one is handed back. Track's
