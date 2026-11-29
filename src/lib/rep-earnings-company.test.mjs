@@ -345,9 +345,10 @@ describe('S5: referral facts come from the list line, never the partner\'s note'
       reached: true,
       qualified: 'Yes',
       practiceType: 'Group',
+      parked: false,
     });
-    assert.deepEqual(referralFacts(ref('B', hfLine({ partnerStatus: 'Not yet, still trying', practiceType: 'Group' }))), { company: 'HealthFirst', reached: false, qualified: '', practiceType: '' });
-    assert.deepEqual(referralFacts({ id: 'C', doctor: 'x' }), { company: 'HealthFirst', reached: false, qualified: '', practiceType: '' }, 'no line yet reads as HealthFirst, as before');
+    assert.deepEqual(referralFacts(ref('B', hfLine({ partnerStatus: 'Not yet, still trying', practiceType: 'Group' }))), { company: 'HealthFirst', reached: false, qualified: '', practiceType: '', parked: false });
+    assert.deepEqual(referralFacts({ id: 'C', doctor: 'x' }), { company: 'HealthFirst', reached: false, qualified: '', practiceType: '', parked: false }, 'no line yet reads as HealthFirst, as before');
     assert.equal(referralFacts(ref('D', { company: 'Unitas', partnerStatus: 'Meeting set' })).company, '');
     assert.equal(referralFacts(ref('E', { company: 'Direct Dental', partnerStatus: 'Meeting set' })).company, 'Staffing');
     assert.equal(referralFacts(ref('F', { company: 'Other name', solutions: STAFFING_SOLUTIONS, partnerStatus: 'Meeting set' })).company, 'Staffing');

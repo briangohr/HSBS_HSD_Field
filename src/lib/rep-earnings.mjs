@@ -114,14 +114,17 @@ function lineKey(line) {
  * line yet is HealthFirst, as the screens have always read it. Promises only: no amount is
  * ever earned from these facts.
  * @param {unknown} raw
- * @returns {{ company: string, reached: boolean, qualified: string, practiceType: string }}
+ * `parked` says the case read for the promise is handed back to HSBS (signed r5): it then
+ * promises nothing, even while another case keeps the referral open (Codex desk review of
+ * PR 73, P1 1). Earned ledger lines are untouched.
+ * @returns {{ company: string, reached: boolean, qualified: string, practiceType: string, parked: boolean }}
  */
 export function referralFacts(raw) {
   const r = raw && typeof raw === 'object' && !Array.isArray(raw) ? /** @type {Record<string, unknown>} */ (raw) : {};
   const list = Array.isArray(r.lines) ? r.lines : Array.isArray(r.cases) ? r.cases : [];
   const lines = /** @type {Record<string, unknown>[]} */ (list.filter((l) => l && typeof l === 'object' && !Array.isArray(l)));
   const line = lines.find((l) => lineKey(l) === HEALTHFIRST) ?? lines[0];
-  if (!line) return { company: HEALTHFIRST, reached: r.reached === true, qualified: '', practiceType: '' };
+  if (!line) return { company: HEALTHFIRST, reached: r.reached === true, qualified: '', practiceType: '', parked: false };
   const company = lineKey(line);
   const qualified = s(line.qualified, 10);
   const practiceType = s(line.practiceType, 40);
@@ -130,6 +133,7 @@ export function referralFacts(raw) {
     reached: r.reached === true || caseOutcome(line).contacted,
     qualified: qualified === 'Yes' || qualified === 'No' ? qualified : '',
     practiceType: company === STAFFING && PRACTICE_TYPES.includes(practiceType) ? practiceType : '',
+    parked: caseOutcome(line).parked,
   };
 }
 
@@ -439,7 +443,7 @@ export function summarizeEarnings(rows, referrals, plan = V3_PLAN) {
     const mine = byRef.get(ref.id) ?? [];
     // Handed back to HSBS: no "Up to" and no Pending promise. A lead with no ledger row says
     // so on its own line; one with rows already has its lines.
-    if (state.parked) {
+    if (state.parked || facts.parked) {
       if (!mine.length && (facts.company === HEALTHFIRST || facts.company === STAFFING)) pending.push(handedBackLine(ref, facts));
       continue;
     }
@@ -559,7 +563,7 @@ export function moneyLine(referral, rows, plan = V3_PLAN, facts = referralFacts(
     if (notPaid) return notPaid;
     if (state.signed) return `Signed. ${earningsFooter(new Set([facts.company]))}`;
     if (state.closed) return 'Closed before any pay was earned.';
-    if (state.parked) return HANDED_BACK_PAY;
+    if (state.parked || facts.parked) return HANDED_BACK_PAY;
     // Qualified No with no close: the case is still open, so the words never say it closed.
     if (facts.qualified === 'No') return notQualifiedWords(facts.company);
     if (facts.company === STAFFING) return staffingNotYetLine(plans.staffing, facts);
@@ -575,7 +579,7 @@ export function moneyLine(referral, rows, plan = V3_PLAN, facts = referralFacts(
   if (!signedPays) {
     const first = [...counted].sort((a, b) => (a.earnedOn < b.earnedOn ? -1 : 1))[0];
     // A lead handed back to HSBS promises nothing more while HSBS has it.
-    const settled = state.signed || state.closed || state.parked || rows.some((r) => r.event === 'Signed');
+    const settled = state.signed || state.closed || state.parked || facts.parked || rows.some((r) => r.event === 'Signed');
     // Only HealthFirst's plan has a rep award at the sign; staffing pays the rep once.
     const tail = settled || facts.company !== HEALTHFIRST ? '' : signTail(plans.healthFirst);
     // A paid Reached award says when it was paid, as My Earnings does.

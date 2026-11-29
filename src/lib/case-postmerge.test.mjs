@@ -232,3 +232,97 @@ describe('PR 72 P1c: lines[].status never says plain Closed for a word the mappi
     assert.deepEqual(byId, { C3: 'Meeting set', C4: 'Won', C5: 'Not moving forward' });
   });
 });
+
+// Codex desk review of PR 73 head 1a7dd53 (11/29/2026), three more read-side P1s.
+describe('PR 73 desk review P1 1: a parked case beside an open sibling promises no pay', () => {
+  const ST = 'HS Staffing / Recruiting Services (including GoTu)';
+  const raw = () => ({
+    id: 'D1',
+    practiceName: 'TEST D1 Dental',
+    sentOn: '2026-11-02',
+    lines: [
+      { company: 'HealthFirst', status: 'Hand back to HSBS', updatedOn: '2026-11-20' },
+      { company: ST, solutions: ST, status: 'Meeting set', updatedOn: '2026-11-21' },
+    ],
+  });
+
+  test('the referral stays In progress on Track; the lead screen names the hand-back, never Closed', () => {
+    const v = views(raw());
+    assert.equal(v.row.bucket, 'inProgress');
+    assert.deepEqual(v.row.lines.map((l) => l.status), ['Handed back to HSBS', 'Meeting set']);
+    assert.equal(v.lead.chip, 'Handed back to HSBS');
+    assert.equal(v.lead.tone, 'open');
+    assert.doesNotMatch(v.lead.next, /nothing more/i);
+  });
+
+  test('Earnings: no Pending award, no sign promise, no "Up to", on the card or My Earnings', () => {
+    const v = views(raw());
+    assert.equal(v.summary.upTo, 0);
+    assert.deepEqual(v.summary.pendingLines.map((l) => l.status), ['Handed back to HSBS. No pay is promised while HSBS has the lead.']);
+    assert.equal(v.money, 'Handed back to HSBS. No pay is promised while HSBS has the lead.');
+    for (const words of [v.money, ...v.summary.pendingLines.map((l) => l.label)]) {
+      assert.doesNotMatch(words, /\$\d|if they sign|Pending\./);
+    }
+  });
+
+  test('an earned ledger line on it is kept, with no sign promise after it', () => {
+    const rows = [{ company: 'HealthFirst', practiceType: '', referralId: 'D1', practiceName: 'TEST D1 Dental', event: 'Reached', amount: 100, earnedOn: '2026-11-10', status: 'Waiting', paidOn: '', voidReason: '', disputed: false }];
+    const v = views(raw(), rows);
+    assert.equal(v.money, '$100 earned Nov 10.');
+    assert.equal(v.summary.earned, 100);
+    assert.equal(v.summary.lines.length, 1);
+    assert.equal(v.summary.upTo, 0);
+  });
+});
+
+describe('PR 73 desk review P1 2: an explicit hand-back wins over the old closed flag', () => {
+  test('a hand-back case with referral closed true reads Parked on Track, the lead screen and Earnings', () => {
+    const raw = { ...ref('F1', { status: 'Hand back to HSBS' }), closed: true };
+    assert.equal(referralOutcome(raw), 'parked');
+    const v = views(raw);
+    assert.equal(v.row.bucket, 'parked');
+    assert.deepEqual(v.counts, { sent: 1, inProgress: 0, signed: 0, closed: 0, parked: 1 });
+    assert.equal(v.lead.chip, 'Handed back to HSBS');
+    assert.equal(v.lead.tone, 'parked');
+    assert.equal(v.money, 'Handed back to HSBS. No pay is promised while HSBS has the lead.');
+    assert.doesNotMatch(v.money, /closed/i);
+  });
+
+  test('the flag still closes a referral with no hand-back (legacy cases)', () => {
+    assert.equal(referralOutcome({ closed: true, lines: [{ status: 'Meeting set' }] }), 'closed');
+    assert.equal(referralOutcome({ closed: true, lines: [] }), 'closed');
+    const v = views({ ...ref('F2', { status: 'Already a customer' }), closed: true });
+    assert.equal(v.row.bucket, 'closed');
+    assert.equal(v.money, 'Closed before any pay was earned.');
+  });
+
+  test('a recorded loss beside a hand-back with the flag reads Parked; HSBS loss on the hand-back closes it', () => {
+    assert.equal(referralOutcome({ closed: true, lines: [{ status: 'Not moving forward' }, { status: 'Hand back to HSBS' }] }), 'parked');
+    assert.equal(referralOutcome({ closed: true, lines: [{ status: 'Not moving forward' }, { status: 'Closed Lost' }] }), 'closed');
+  });
+});
+
+describe('PR 73 desk review P1 3: contact never lifts a Qualified No case to the Qualified rung', () => {
+  test('No change this week, Talked To Doctor Yes, Qualified No: reached, not qualified, no Qualified rung', () => {
+    const o = caseOutcome({ partnerStatus: 'No change this week', talkedToDoctor: 'Yes', qualified: 'No' });
+    assert.deepEqual([o.rung, o.reached, o.contacted, o.qualified, o.notQualifiedMark, o.closed], ['', true, true, false, true, false]);
+  });
+
+  test('the same case with Qualified Yes, or no answer, is on the Qualified rung', () => {
+    assert.equal(caseOutcome({ partnerStatus: 'No change this week', talkedToDoctor: 'Yes', qualified: 'Yes' }).rung, 'qualified');
+    assert.equal(caseOutcome({ partnerStatus: 'No change this week', talkedToDoctor: 'Yes' }).rung, 'qualified');
+  });
+
+  test('a stage the partner named stands over a Qualified No mark', () => {
+    const o = caseOutcome({ partnerStatus: 'Meeting set', talkedToDoctor: 'Yes', qualified: 'No' });
+    assert.deepEqual([o.rung, o.reached, o.qualified], ['demo', true, false]);
+  });
+
+  test('Track, the lead screen and Earnings: open, and Earnings says why it is not counted', () => {
+    const v = views(ref('Q1', { partnerStatus: 'No change this week', talkedToDoctor: 'Yes', qualified: 'No' }));
+    assert.equal(v.row.bucket, 'inProgress');
+    assert.equal(v.lead.tone, 'open');
+    assert.equal(v.money, 'Not counted for pay while HealthFirst has the lead marked not qualified.');
+    assert.equal(v.summary.upTo, 0);
+  });
+});

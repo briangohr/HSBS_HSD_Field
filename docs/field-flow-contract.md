@@ -286,18 +286,22 @@ signed 11/27/2026, with the r5 hand-back rule). Words match in any letter case.
   hand-back stays Parked with or without a revisit date; a dateless one is an HSBS cleanup
   item. Parked is never Closed (Codex post-merge review of PR 72, P1a). Only HSBS recording
   Closed Lost on the case ends it.
-- A referral is Closed when every case is won or lost, or 1F sends `closed`. It is Parked
+- A referral is Closed when every case is won or lost, or 1F sends `closed` and no case on
+  it is handed back (an explicit hand-back wins over the old flag). It is Parked
   (bucket `parked`, `counts.parked`) when no case is open and one is handed back. Track's
   line and the lead screen's chip then read "Handed back to HSBS", the lead screen says
   "What happens next: HSBS has this lead back and decides the next step.", and My Earnings
   promises nothing: "Handed back to HSBS. No pay is promised while HSBS has the lead."
-  Earned amounts on it still come only from the ledger.
+  Earned amounts on it still come only from the ledger. When the case My Earnings reads for
+  the promise (the HealthFirst case, else the first) is handed back, the referral promises
+  nothing even while another case keeps it In progress.
 - Plain Closed, or any word the mapping does not hold, is no outcome. The case reads open,
   and its chip and its Track line (`referrals[].lines[].status`) say "Waiting on <company>'s
   update", never Closed or Signed (P1c).
 - Qualified follows decision 146: reached (Reached and every stage after it, Qualified Yes
   stored, or the case's `talkedToDoctor` "Yes", even under No change this week, P1b) with no
-  Qualified No mark. Qualified No alone never closes a case. My Earnings then
+  Qualified No mark. Talked To Doctor Yes lifts an activity or sent stage to the Qualified
+  rung only when there is no Qualified No mark; the contact still counts as reached. Qualified No alone never closes a case. My Earnings then
   keeps the lead out of Pending and "Up to" and says "Not counted for pay while <company> has
   the lead marked not qualified.", never that it closed.
 

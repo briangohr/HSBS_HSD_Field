@@ -163,8 +163,11 @@ export function caseOutcome(line) {
   let rung = rungOf(status);
   // Qualified "Yes" on the case is the Qualified rung (signed mapping), so a case with no
   // stage past first contact still reads qualified when the partner stored Yes.
-  // Talked To Doctor "Yes" is the same rung, so "No change this week" never drops it.
-  if ((stored === 'Yes' || talked) && (rung === '' || rung === 'sent') && !isUnclassifiedWord(status)) rung = 'qualified';
+  // Talked To Doctor "Yes" is the same rung, so "No change this week" never drops it. That
+  // inferred lift never applies over a Qualified No mark: the contact still counts as
+  // reached, but the case does not climb to the Qualified rung (decision 146). A stage the
+  // partner named past Qualified stands as named.
+  if ((stored === 'Yes' || (talked && !notQualifiedMark)) && (rung === '' || rung === 'sent') && !isUnclassifiedWord(status)) rung = 'qualified';
   if (notQualifiedClose && rung !== 'won') rung = 'lost';
   const outcome = rung === 'won' || rung === 'lost' || rung === 'parked' ? rung : '';
   // The partner reached the customer: a stage at or past Qualified, Qualified Yes stored, or
@@ -192,7 +195,8 @@ export function caseOutcome(line) {
 
 /**
  * Where a referral stands on Track: 'signed' when any case is won (or 1F's `signed` flag),
- * 'closed' when every case is won or lost (or 1F's `closed` flag), 'parked' when no case is
+ * 'closed' when every case is won or lost (or 1F's `closed` flag, unless a case is handed
+ * back), 'parked' when no case is
  * open and at least one is handed back (signed r5: HSBS owns it, it is not closed), else
  * 'inProgress'. A referral with no case yet is in progress.
  * @param {{ signed?: boolean, closed?: boolean, lines?: unknown[] }} row
@@ -202,7 +206,11 @@ export function referralOutcome(row) {
   const lines = Array.isArray(row?.lines) ? row.lines : [];
   const outcomes = lines.map((line) => caseOutcome(/** @type {any} */ (line)));
   if (row?.signed === true || outcomes.some((o) => o.outcome === 'won')) return 'signed';
-  if (row?.closed === true || (outcomes.length > 0 && outcomes.every((o) => o.closed))) return 'closed';
+  // 1F's old `closed` flag closes a referral only when no case on it is handed back. A
+  // hand-back closes only when HSBS records a loss on the case (signed r5), so an explicit
+  // hand-back wins over the flag and the cases decide (Codex desk review of PR 73, P1 2).
+  const flagClosed = row?.closed === true && !outcomes.some((o) => o.parked);
+  if (flagClosed || (outcomes.length > 0 && outcomes.every((o) => o.closed))) return 'closed';
   if (outcomes.length > 0 && outcomes.every((o) => o.closed || o.parked)) return 'parked';
   return 'inProgress';
 }
