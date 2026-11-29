@@ -897,6 +897,8 @@ const staffingId = staffingSend ? submissionId : crypto.randomUUID();
       update?: { on: string; text: string };
       lastUpdated?: string;
       next?: string;
+      flag?: string;
+      cases?: { company: string; status: string; flag?: string }[];
     };
     let loaded: { counts?: Record<string, number>; leads?: Lead[]; feed?: { on?: string; label: string; referralId: string }[] } | null = null;
     type Money = {
@@ -1010,6 +1012,7 @@ const staffingId = staffingSend ? submissionId : crypto.randomUUID();
       if (lead.companyLine) b.append(node('span', lead.companyLine, 'lead-sub lead-row__company'));
       b.append(meta);
       if (lead.stale) b.append(node('span', lead.stale, 'lead-stale'));
+      for (const c of lead.cases ?? []) if (c.flag) b.append(node('span', `${c.company}. ${c.flag}`, 'lead-sub'));
       b.addEventListener('click', () => openLead(lead.id));
       li.append(b);
       return li;
@@ -1035,6 +1038,7 @@ const staffingId = staffingSend ? submissionId : crypto.randomUUID();
       now.append(chip(lead));
       if (lead.stale) now.append(node('span', lead.stale, 'lead-stale'));
       parts.push(now);
+      for (const c of lead.cases ?? []) if (c.flag) parts.push(node('p', `${c.company}. ${c.flag}`, 'lead-sub'));
       // Last updated and What happens next (Brian, 11/21), ready-made by the server.
       if (lead.lastUpdated) parts.push(node('p', lead.lastUpdated, 'lead-last'));
       if (lead.next) parts.push(node('p', lead.next, 'lead-next'));

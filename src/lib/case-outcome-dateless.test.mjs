@@ -51,6 +51,24 @@ describe('signed r5 cleanup flag on the Track read', () => {
     assert.match(lost.lead.chip, /^Closed/);
   });
 
+  test('a dateless hand-back on the second partner case shows the cleanup words on the Track screen', () => {
+    const [joined] = attachCases(
+      [{ id: 46, title: 'HSBS-F46', practiceName: 'TEST 46 Dental', sentOn: '2026-11-02' }],
+      [
+        { referralId: 46, company: 'HealthFirst', partnerStatus: 'Hand back to HSBS', parkedUntil: '2026-12-15', updatedOn: '2026-11-20' },
+        { referralId: 46, company: 'Direct Dental', partnerStatus: 'Handed back', updatedOn: '2026-11-21' },
+      ],
+    );
+    const lead = leadViews([joined], TODAY)[0];
+    assert.equal(lead.cases.length, 2);
+    assert.equal(lead.cases[0].company, 'HealthFirst');
+    assert.equal(lead.cases[0].status, 'Handed back to HSBS');
+    assert.equal('flag' in lead.cases[0], false);
+    assert.equal(lead.cases[1].company, 'Direct Dental');
+    assert.equal(lead.cases[1].flag, FLAG);
+    assert.equal(`${lead.cases[1].company}. ${lead.cases[1].flag}`, `Direct Dental. ${FLAG}`);
+  });
+
   test('a stored dateless park stays Parked and flagged; Closed Lost with that reason still closes', () => {
     const parked = read(44, { partnerStatus: 'Not moving forward', closedReason: FLAG });
     assert.equal(parked.row.bucket, 'parked');
