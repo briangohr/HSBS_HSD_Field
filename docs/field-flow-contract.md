@@ -249,7 +249,7 @@ answers" below.
 `doctor`), `practiceName` (or `practice`), `sentOn` or `created`, `route` (`Partner`
 only), `closed`, `signed`, and `lines` (or `cases`) with `company`, `status`, `detail`,
 `updatedOn` and the stored choices `solutions`, `practiceType`, `qualified`,
-`notQualifiedReason`, `closedReason`, and `history` with `on` and `text`. Anything else, an
+`notQualifiedReason`, `closedReason`, `talkedToDoctor`, and `history` with `on` and `text`. Anything else, an
 echoed key included, is dropped. When `doctorName` and `doctor` are both sent,
 `doctorName` wins unless it is blank. The same holds for `practiceName` and `practice`.
 
@@ -266,25 +266,38 @@ HealthFirst".
 
 Every line on a referral is kept, with no per-referral cap (Codex Field audit 11/28/2026,
 finding 1). The read limits below (5,000 case lines, 4 MB) are the only bound, so a signed
-or closed case in slot 21 counts in Signed, Closed and In progress like any other.
+or closed case in slot 21 counts in Signed, Closed and In progress like any other. The
+5,000 counts every case line in one answer (one team member's, in `team`): top-level `cases`
+plus the lines nested on each referral, in the older shape too. A referral that sends both
+`lines` and `cases` counts the larger. More is a failed read (Codex post-merge review of
+PR 71).
 
 **One case classifier (Codex Field audit 11/28/2026, finding 2).** Track's tiles, the lead
 screen, My Earnings and the duplicate check all read a case through `caseOutcome` in
 `src/lib/case-outcome.mjs`, built on the signed status mapping (LTI-SHARED-011 r4, E16,
-signed 11/27/2026). Words match in any letter case.
+signed 11/27/2026, with the r5 hand-back rule). Words match in any letter case.
 
 - Closed Won: Signed, Close won, Won, Closed - Won, Closed Won, Complete. A referral with any
   won case is Signed.
 - Closed Lost: Not moving forward, Close loss, Closed - Lost, Lost, Not a Fit, Closed Lost,
   Closed No Sale (and the older Already a customer). A case with Qualified No and Closed
   Reason Not qualified is lost too.
-- Parked: Hand back to HSBS, Returned to HSBS, Handed back (and the older Held). 1F sends no
-  revisit date on a case, so a parked case reads closed (no revisit date is Closed Lost).
-- A referral is Closed when every case is won, lost or parked, or 1F sends `closed`.
+- Parked: Hand back to HSBS, Returned to HSBS, Handed back (and the older Held). Under r5 a
+  hand-back stays Parked with or without a revisit date; a dateless one is an HSBS cleanup
+  item. Parked is never Closed (Codex post-merge review of PR 72, P1a). Only HSBS recording
+  Closed Lost on the case ends it.
+- A referral is Closed when every case is won or lost, or 1F sends `closed`. It is Parked
+  (bucket `parked`, `counts.parked`) when no case is open and one is handed back. Track's
+  line and the lead screen's chip then read "Handed back to HSBS", the lead screen says
+  "What happens next: HSBS has this lead back and decides the next step.", and My Earnings
+  promises nothing: "Handed back to HSBS. No pay is promised while HSBS has the lead."
+  Earned amounts on it still come only from the ledger.
 - Plain Closed, or any word the mapping does not hold, is no outcome. The case reads open,
-  and its chip says "Waiting on <company>'s update", never Closed or Signed.
-- Qualified follows decision 146: reached (Reached and every stage after it, or Qualified Yes
-  stored) with no Qualified No mark. Qualified No alone never closes a case. My Earnings then
+  and its chip and its Track line (`referrals[].lines[].status`) say "Waiting on <company>'s
+  update", never Closed or Signed (P1c).
+- Qualified follows decision 146: reached (Reached and every stage after it, Qualified Yes
+  stored, or the case's `talkedToDoctor` "Yes", even under No change this week, P1b) with no
+  Qualified No mark. Qualified No alone never closes a case. My Earnings then
   keeps the lead out of Pending and "Up to" and says "Not counted for pay while <company> has
   the lead marked not qualified.", never that it closed.
 
