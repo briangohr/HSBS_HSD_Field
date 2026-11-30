@@ -164,6 +164,7 @@ create_actions['Create_fail']['runAfter'] = {'Create_row': BAD}
 
 # ---- patch ----
 ITEM_URI = f"concat({LIST_URI}, '(', string(int({B}?['id'])), ')')"
+PATCH_ETAG = "@coalesce(outputs('Merge_row')?['headers']?['ETag'], outputs('Merge_row')?['headers']?['etag'])"
 patch_actions = {'Patch_list_ok': list_guard('patch', {})}
 patch_actions.update(keys_guard('patch', {'Patch_list_ok': OK}))
 patch_actions.update({
@@ -174,9 +175,11 @@ patch_actions.update({
                      'Content-Type': 'application/json;odata=nometadata', 'Accept': 'application/json;odata=nometadata'},
                     "@outputs('Patch_body')"),
     'Merge_fail': write_failed('Merge_row', {}),
-    'Get_after': sp('GET', f"@concat({ITEM_URI}, '?$select=ID')", {'Merge_row': OK}),
-    'After_failed': cond({'equals': [True, True]}, {'After_502': respond(502, {'ok': False, 'error': 'maybe'}, {}), 'After_502_stop': stop({'After_502': OK})}, {}, {'Get_after': BAD}),
-    'Patch_200': respond(200, {'ok': True, 'etag': "@body('Get_after')?['odata.etag']"}, {'Get_after': OK}),
+    # The new version is the ETag header of the write's own answer (SharePoint REST, If-Match and
+    # ETag). Never a second read: a read after the write can return another writer's version, and
+    # a later patch with it would overwrite that writer unseen (Codex review of PR 76, P2). No
+    # header: the answer carries no etag, and the caller treats the patch as "maybe".
+    'Patch_200': respond(200, {'ok': True, 'etag': PATCH_ETAG}, {'Merge_row': OK}),
 })
 patch_actions['Merge_fail']['runAfter'] = {'Merge_row': BAD}
 
@@ -282,6 +285,12 @@ def check(defn):
     find(defn['actions'])
     for name in NO_RETRY:
         assert found[name]['inputs'].get('retryPolicy') == {'type': 'none'}, f'{name} must not retry'
+    # A patch answers the version its own write made, never one from a later read.
+    patch = defn['actions']['Op']['cases']['Patch']['actions']
+    assert found['Patch_200']['inputs']['body']['etag'] == PATCH_ETAG, 'patch etag must come from the Merge_row answer'
+    assert found['Patch_200']['runAfter'] == {'Merge_row': OK}, 'patch must answer straight after the write'
+    reads = [n for n, a in patch.items() if a.get('type') == 'OpenApiConnection' and a['inputs']['parameters'].get('parameters/method') == 'GET']
+    assert not reads, f'patch must not read after the write: {reads}'
     dupes = {n for n in names if names.count(n) > 1}
     assert not dupes, f'action names must be unique across the flow: {sorted(dupes)}'
 
