@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, describe, test } from 'node:test';
 import { createFakeStore } from './gateway-fake.mjs';
 import { introJob, introScope } from './intro-job.mjs';
-import { LOCK_TITLES, runIntro } from './intro-run.mjs';
+import { LOCK_TITLE, TEST_CURSOR_TITLE, runIntro } from './intro-run.mjs';
 import { testOnlyStore } from './test-scope.mjs';
 
 const T0 = Date.parse('2026-12-02T15:00:00Z');
@@ -63,7 +63,7 @@ const touchesReal = (log, store) => {
   return {
     creates: log.creates.filter((c) => c.fields.ReferralId === REAL_ID || String(c.fields.Title ?? '').startsWith('HSBS-F91')).length,
     patches: log.patches.filter((p) => (p.list === 'Referrals' && p.id === REAL_ID) || (p.list === 'Service Cases' && realCaseIds.has(p.id))).length,
-    mails: log.sends.filter((m) => m.subject.includes('HSBS-F91') || m.html.includes('Control Practice')).length,
+    mails: log.sends.filter((m) => !m.subject.startsWith('[TEST] ') || m.html.includes('Control Practice')).length,
   };
 };
 
@@ -130,20 +130,58 @@ describe('the request side: TEST scope unless INTRO_SCOPE is exactly live', () =
   });
 });
 
-describe('TEST runs keep their own lock and cursor', () => {
-  test('a TEST run never takes or moves the live lock row', async () => {
-    const liveLock = { Title: LOCK_TITLES.live, Kind: 'lock', CaseId: 7, Tries: 3, Result: 'Free', LastTry: at(-60).toISOString() };
-    const fake = world({ extraLog: [liveLock] });
-    await runIntro({ store: fake, now: at(0) });
-    const locks = fake.inspect.rows('Field Send Log').filter((r) => r.fields.Kind === 'lock');
-    assert.deepEqual(locks.map((r) => r.fields.Title).sort(), [LOCK_TITLES.live, LOCK_TITLES.test].sort());
-    assert.deepEqual(locks.find((r) => r.fields.Title === LOCK_TITLES.live).fields, liveLock);
+describe('one lock for both scopes, a separate TEST cursor', () => {
+  const lockRow = (fake) => fake.inspect.rows('Field Send Log').find((r) => r.fields.Title === LOCK_TITLE);
+  const cursorRow = (fake) => fake.inspect.rows('Field Send Log').find((r) => r.fields.Title === TEST_CURSOR_TITLE);
+
+  test('Codex PR 78 P1: a TEST run and a live run at once give one case and one mail', async () => {
+    for (const lock of [[], [{ Title: LOCK_TITLE, Kind: 'lock', CaseId: 0, Tries: 0, Result: 'Free', LastTry: at(-60).toISOString() }]]) {
+      const fake = world({ extraLog: lock });
+      const answers = await Promise.all([runIntro({ store: fake, now: at(0) }), runIntro({ store: fake, now: at(0), scope: 'live' })]);
+      assert.equal(answers.filter((a) => a.skipped === 'locked').length, 1, 'one run backs off');
+      const testCases = fake.inspect.rows('Service Cases').filter((c) => c.fields.ReferralId === 1);
+      assert.equal(testCases.length, 1);
+      assert.equal(fake.inspect.sent.filter((m) => m.subject.startsWith('[TEST] ')).length, 1);
+    }
   });
 
-  test('a fresh live lock does not stop a TEST run, and the reverse', async () => {
-    const held = (title) => ({ Title: title, Kind: 'lock', Result: 'Held', LastTry: at(-1).toISOString() });
-    assert.equal((await runIntro({ store: world({ extraLog: [held(LOCK_TITLES.live)] }), now: at(0) })).introduced, 1);
-    assert.equal((await runIntro({ store: world({ extraLog: [held(LOCK_TITLES.test)] }), now: at(0), scope: 'live' })).introduced, 2);
+  test('a held lock stops a run in either scope', async () => {
+    const held = { Title: LOCK_TITLE, Kind: 'lock', Result: 'Held', LastTry: at(-1).toISOString() };
+    for (const scope of /** @type {const} */ (['test', 'live'])) {
+      const fake = world({ extraLog: [held] });
+      assert.equal((await runIntro({ store: fake, now: at(0), scope })).skipped, 'locked', scope);
+      assert.equal(fake.inspect.rows('Service Cases').length, 0);
+    }
+  });
+
+  test('a TEST run frees the lock but never moves the live cursor on it', async () => {
+    const liveLock = { Title: LOCK_TITLE, Kind: 'lock', CaseId: 7, Tries: 3, Result: 'Free', LastTry: at(-60).toISOString() };
+    const fake = world({ extraLog: [liveLock] });
+    assert.equal((await runIntro({ store: fake, now: at(0) })).introduced, 1);
+    const lock = lockRow(fake).fields;
+    assert.deepEqual([lock.Result, lock.CaseId, lock.Tries], ['Free', 7, 3]);
+    assert.deepEqual([cursorRow(fake).fields.CaseId, cursorRow(fake).fields.Kind], [1, 'cursor']);
+    // The next TEST run resumes from its own cursor and reuses the row.
+    await runIntro({ store: fake, now: at(6) });
+    assert.equal(fake.inspect.rows('Field Send Log').filter((r) => r.fields.Title === TEST_CURSOR_TITLE).length, 1);
+    assert.deepEqual([lockRow(fake).fields.CaseId, lockRow(fake).fields.Tries], [7, 3]);
+  });
+
+  test('a failed TEST cursor read never resets the saved cursor', async () => {
+    const fake = world({ extraLog: [{ Title: TEST_CURSOR_TITLE, Kind: 'cursor', CaseId: 1, Tries: 0 }] });
+    let reads = 0;
+    const flaky = {
+      ...fake,
+      read: (q) => {
+        if (q.list === 'Field Send Log' && q.where?.[0]?.value === TEST_CURSOR_TITLE && (reads += 1) === 1) {
+          return Promise.reject(Object.assign(new Error('gateway: failed'), { kind: 'failed' }));
+        }
+        return fake.read(q);
+      },
+    };
+    await assert.rejects(runIntro({ store: flaky, now: at(0) }));
+    assert.equal(cursorRow(fake).fields.CaseId, 1);
+    assert.equal(lockRow(fake).fields.Result, 'Free');
   });
 
   test('a scope other than test or live is refused before anything is read', async () => {

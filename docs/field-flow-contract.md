@@ -828,8 +828,10 @@ two 3F intro flows once Brian switches it on (not before Fri 12/4). Everything g
   referrals from `Tries` up to the head `CaseId`, then wraps to the top. The tail then takes new
   referrals after `CaseId` with the rest of the run. So a failed send is still retried, or a maybe
   still alerted, however fast new ones arrive. Spent rows are stepped past at no cost.
-- A lock row `lock:intro` in Field Send Log stops overlap and frees itself after 4 minutes. A TEST
-  run uses its own lock row `lock:intro:test`, so it never takes the live lock or moves its cursor.
+- A lock row `lock:intro` in Field Send Log stops overlap and frees itself after 4 minutes. TEST and
+  live runs share it, so they never work the same TEST referral at once. A live run keeps its
+  cursor on the lock row. A TEST run keeps its cursor on its own row `cursor:intro:test` (Kind
+  `cursor`), so it never moves the live one.
 - TEST scope (the default, `INTRO_SCOPE` not exactly `live`). The gateway points at the live
   Field site, so Referrals and Service Cases also hold real work. The job then runs behind the
   TEST fence (`src/lib/test-scope.mjs`, Codex review of PR 76, P1):
