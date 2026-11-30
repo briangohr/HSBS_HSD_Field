@@ -556,6 +556,30 @@ await check('a partial save says what did not save, after the reload', async () 
   assert.doesNotMatch(await page.textContent('#pu-status'), /Saved 1 update\./);
   // The words show once: the address drops the counts, so a refresh does not repeat them.
   assert.equal(new URL(page.url()).search, '');
+  // A partial save keeps the list: those leads still need an answer.
+  assert.equal(await page.isVisible('#pu-form'), true);
+  assert.equal(await page.locator('.pu-thanks').count(), 0);
+  await page.close();
+});
+
+await check('a full save thanks the partner instead of showing the leads again', async () => {
+  bodies.length = 0;
+  const page = await phone.newPage();
+  await open(page);
+  await page.check('input[name="choice-36"][value="qualified"]');
+  await page.check('input[name="nochange-37"]');
+  await Promise.all([page.waitForURL(/saved=2&of=2/), page.click('#pu-save')]);
+  await page.waitForLoadState('load');
+  assert.equal(saves()[0].updates.length, 2);
+  assert.equal((await page.textContent('.pu-thanks h1'))?.trim(), 'Thank you');
+  assert.equal((await page.textContent('#pu-status'))?.trim(), 'Saved 2 updates.');
+  assert.equal(await page.locator('#pu-form').count(), 0, 'no lead list after a full save');
+  assert.equal(await page.locator('.pu-lead').count(), 0);
+  assert.equal(new URL(page.url()).search, '');
+  // A refresh, or the link back, shows the leads again.
+  await page.reload();
+  assert.equal(await page.isVisible('#pu-form'), true);
+  assert.equal(await page.locator('.pu-thanks').count(), 0);
   await page.close();
 });
 
