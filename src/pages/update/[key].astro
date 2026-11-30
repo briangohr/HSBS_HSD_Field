@@ -97,6 +97,11 @@ const savedWordsOnly =
       : (saveResultWords(savedCount, wholeParam(ofParam)) ?? '');
 // ?nd=<n>: parks with no revisit date in that save, which 7F saved as Closed Lost (E22).
 const saved = parkOn ? withParkWords(savedWordsOnly, savedCount, wholeParam(ofParam), wholeParam(params.get('nd'))) : savedWordsOnly;
+// Every update sent was saved: the page thanks the partner instead of showing the open leads
+// again, which read as if nothing went through (Brian, 11/30/2026). A partial or zero save
+// keeps the list, since those leads still need an answer. `saved` is non-empty only when the
+// counts add up, and a page without `of` is a full save.
+const fullSave = saved !== '' && (ofParam === null || savedCount === wholeParam(ofParam));
 ---
 
 <!doctype html>
@@ -152,7 +157,20 @@ const saved = parkOn ? withParkWords(savedWordsOnly, savedCount, wholeParam(ofPa
       }
 
       {
-        state === 'ready' && (
+        state === 'ready' && fullSave && (
+          <section class="pu-card pu-thanks">
+            <h1>Thank you</h1>
+            <p id="pu-status" class="pu-status" role="status">{saved}</p>
+            <p>We will email you when these leads are due for their next update.</p>
+            <p>
+              <a href={`/update/${key}`}>Back to your leads</a>
+            </p>
+          </section>
+        )
+      }
+
+      {
+        state === 'ready' && !fullSave && (
           <form id="pu-form" class="pu-form" data-key={key} data-deal-value={dealOn ? 'on' : undefined} data-parked={parkOn ? 'on' : undefined} novalidate>
             <h1 class="pu-h1">{partner ? `Lead updates for ${partner}` : 'Lead updates'}</h1>
             <p class="pu-intro">
@@ -665,9 +683,10 @@ const saved = parkOn ? withParkWords(savedWordsOnly, savedCount, wholeParam(ofPa
         });
 
         refresh();
-        // A saved message shows once; a refresh does not repeat it.
-        if (location.search.includes('saved=')) history.replaceState(null, '', location.pathname);
       }
+      // A saved message shows once; a refresh does not repeat it (and after a full save,
+      // brings the leads back in place of the thank-you).
+      if (location.search.includes('saved=')) history.replaceState(null, '', location.pathname);
     </script>
   </body>
 </html>
