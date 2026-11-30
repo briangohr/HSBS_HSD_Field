@@ -59,7 +59,7 @@ const alerts = (store) => store.inspect.sent.filter((m) => !m.subject.includes('
 /** Run the job every 6 minutes until `runs` have gone. */
 async function runMany(store, runs) {
   const answers = [];
-  for (let i = 0; i < runs; i += 1) answers.push(await runIntro({ store, now: at(i * 6) }));
+  for (let i = 0; i < runs; i += 1) answers.push(await runIntro({ scope: 'live', store, now: at(i * 6) }));
   return answers;
 }
 
@@ -76,13 +76,13 @@ describe('one referral, no trouble', () => {
         'Rep Roster': [{ RepEmail: 'rep@example.invalid', Role: 'RM' }],
       },
     });
-    const answer = await runIntro({ store, now: at(0) });
+    const answer = await runIntro({ scope: 'live', store, now: at(0) });
     assert.deepEqual([answer.introduced, answer.alerts], [1, 0]);
   });
 
   test('a HealthFirst TEST referral: case, one mail to the owner only, log row, stamp, lock freed', async () => {
     const store = world();
-    const answer = await runIntro({ store, now: at(0) });
+    const answer = await runIntro({ scope: 'live', store, now: at(0) });
     assert.deepEqual([answer.scanned, answer.introduced, answer.alerts], [1, 1, 0]);
     assert.deepEqual(cases(store).map((c) => [c.fields.Title, c.fields.Status, c.fields.Dispatch, c.fields.Stage]), [
       ['HSBS-F90 | HealthFirst', 'Sent', 'Sent delivery unverified', 'New lead'],
@@ -101,16 +101,16 @@ describe('one referral, no trouble', () => {
 
   test('a real referral mails the partner and CCs the rep and the intro CC', async () => {
     const store = world({ Test: false });
-    await runIntro({ store, now: at(0) });
+    await runIntro({ scope: 'live', store, now: at(0) });
     const [mail] = introMails(store);
     assert.deepEqual([mail.to, mail.cc], [['hf@example.invalid'], ['rep@example.invalid', 'cc@example.invalid']]);
   });
 
   test('a second run changes nothing and sends nothing', async () => {
     const store = world();
-    await runIntro({ store, now: at(0) });
+    await runIntro({ scope: 'live', store, now: at(0) });
     const before = store.inspect.writes;
-    const second = await runIntro({ store, now: at(6) });
+    const second = await runIntro({ scope: 'live', store, now: at(6) });
     assert.equal(second.scanned, 0);
     assert.equal(introMails(store).length, 1);
     assert.equal(store.inspect.writes - before, 2, 'only the lock row is written');
@@ -118,7 +118,7 @@ describe('one referral, no trouble', () => {
 
   test('a referral younger than 120 seconds is left alone', async () => {
     const store = world({ Created: '2026-12-02T14:58:30Z' });
-    assert.equal((await runIntro({ store, now: at(0) })).scanned, 0);
+    assert.equal((await runIntro({ scope: 'live', store, now: at(0) })).scanned, 0);
     assert.equal(cases(store).length, 0);
   });
 });
@@ -145,7 +145,7 @@ describe('several partners and unknown companies', () => {
 
   test('an unroutable partner: Held case, one NOT SENT mail to the owner, then stamped', async () => {
     const store = world({ Solutions: ['Unverified Co'] });
-    const answer = await runIntro({ store, now: at(0) });
+    const answer = await runIntro({ scope: 'live', store, now: at(0) });
     assert.equal(answer.held, 1);
     assert.deepEqual(cases(store).map((c) => [c.fields.Status, c.fields.Dispatch]), [['Held', 'Not sent']]);
     const [mail] = introMails(store);
@@ -160,7 +160,7 @@ describe('several partners and unknown companies', () => {
       { Solutions: ['HealthFirst', STAFF] },
       { extra: { 'Service Cases': [{ Title: 'HSBS-F90 | HealthFirst', Service: 'HealthFirst', Status: 'Sent', Dispatch: 'Sent delivery unverified' }] } },
     );
-    await runIntro({ store, now: at(0) });
+    await runIntro({ scope: 'live', store, now: at(0) });
     assert.deepEqual(introMails(store).map((m) => m.subject.includes(STAFF)), [true]);
     assert.equal(cases(store).length, 2);
   });
@@ -186,8 +186,8 @@ describe('seeded faults: no duplicate mail, no lost case, nothing lost without a
     test(name, async () => {
       const store = world({}, { faults: [fault] });
       // A failed run may throw; later runs must still finish the job. Run on regardless.
-      for (let i = 0; i < 6; i += 1) await runIntro({ store, now: at(i * 6) }).catch(() => {});
-      for (let i = 0; i < 6 && !complete; i += 1) await runIntro({ store, now: at(60 + i * 6) }).catch(() => {});
+      for (let i = 0; i < 6; i += 1) await runIntro({ scope: 'live', store, now: at(i * 6) }).catch(() => {});
+      for (let i = 0; i < 6 && !complete; i += 1) await runIntro({ scope: 'live', store, now: at(60 + i * 6) }).catch(() => {});
       assert.ok(cases(store).length <= 1, 'never a second case');
       assert.equal(introMails(store).length, partnerMails, 'partner mails');
       assert.equal(alerts(store).some((m) => m.subject.includes('may or may not')), maybeAlert, 'maybe alert');
@@ -214,10 +214,10 @@ describe('seeded faults: no duplicate mail, no lost case, nothing lost without a
 
   test('a failed try waits 5 minutes before the next', async () => {
     const store = world({}, { faults: [{ op: 'send', nth: 1, mode: 'fail' }] });
-    await runIntro({ store, now: at(0) });
-    await runIntro({ store, now: at(3) });
+    await runIntro({ scope: 'live', store, now: at(0) });
+    await runIntro({ scope: 'live', store, now: at(3) });
     assert.equal(introMails(store).length, 0, 'still waiting at 3 minutes');
-    await runIntro({ store, now: at(6) });
+    await runIntro({ scope: 'live', store, now: at(6) });
     assert.equal(introMails(store).length, 1);
   });
 
@@ -226,7 +226,7 @@ describe('seeded faults: no duplicate mail, no lost case, nothing lost without a
       lists: { 'Field Settings': SETTINGS, Routing: ROUTING, Referrals: [{ ...REFERRAL, Test: false }], 'Field Send Log': [] },
       allowRecipients: ['owner@example.invalid'],
     });
-    await runIntro({ store, now: at(0) });
+    await runIntro({ scope: 'live', store, now: at(0) });
     assert.equal(store.inspect.sent.length, 0);
     assert.equal(logs(store)[0].fields.Result, 'Failed');
     assert.equal(logs(store)[0].fields.Note, 'not_allowed');
@@ -267,12 +267,12 @@ describe('review findings: starvation, alert delivery, held maybe', () => {
     const faults = [1, 2, 3].map((nth) => ({ op: 'send', nth, mode: 'fail' }));
     faults.push({ op: 'send', nth: 4, mode: 'fail' });
     const store = world({}, { faults });
-    await runIntro({ store, now: at(0) });
-    await runIntro({ store, now: at(6) });
-    await runIntro({ store, now: at(12) });
-    await runIntro({ store, now: at(18) });
+    await runIntro({ scope: 'live', store, now: at(0) });
+    await runIntro({ scope: 'live', store, now: at(6) });
+    await runIntro({ scope: 'live', store, now: at(12) });
+    await runIntro({ scope: 'live', store, now: at(18) });
     assert.equal(referral(store).Intro_x0020_Tries, undefined, 'alert send 4 failed, so tries stay open');
-    await runIntro({ store, now: at(24) });
+    await runIntro({ scope: 'live', store, now: at(24) });
     assert.equal(alerts(store).length, 1);
     assert.equal(referral(store).Intro_x0020_Tries, 3);
   });
@@ -285,12 +285,12 @@ describe('review findings: starvation, alert delivery, held maybe', () => {
     // Each clock read moves 10 seconds, so the budget runs out after two referrals.
     let t = 0;
     const slow = () => (t += BUDGET_MS / 2.5);
-    const first = await runIntro({ store, now: at(0), clock: slow });
+    const first = await runIntro({ scope: 'live', store, now: at(0), clock: slow });
     assert.ok(first.deferred > 0 && first.scanned < 5, 'some referrals wait for the next run');
     assert.equal(store.inspect.rows('Field Send Log').find((x) => x.fields.Kind === 'lock').fields.Result, 'Free');
-    await runIntro({ store, now: at(6) });
-    await runIntro({ store, now: at(12) });
-    await runIntro({ store, now: at(18) });
+    await runIntro({ scope: 'live', store, now: at(6) });
+    await runIntro({ scope: 'live', store, now: at(12) });
+    await runIntro({ scope: 'live', store, now: at(18) });
     assert.equal(introMails(store).length, 5, 'every referral is mailed exactly once');
   });
 
@@ -307,7 +307,7 @@ describe('review findings: starvation, alert delivery, held maybe', () => {
       },
     });
     // One run every 2 minutes, so the read window moves each time.
-    for (let i = 0; i < 12; i += 1) await runIntro({ store, now: at(i * 2) });
+    for (let i = 0; i < 12; i += 1) await runIntro({ scope: 'live', store, now: at(i * 2) });
     assert.equal(introMails(store).filter((m) => m.html.includes('HSBS-LATE')).length, 1);
   });
 
@@ -320,7 +320,7 @@ describe('review findings: starvation, alert delivery, held maybe', () => {
     });
     // A full cycle is 80 batches of 25 over 10 windows, about 800 runs. Stop as soon as it is mailed.
     const mailed = () => introMails(store).filter((m) => m.html.includes('HSBS-VALID')).length;
-    for (let i = 0; i < 1000 && mailed() === 0; i += 1) await runIntro({ store, now: at(i * 2) });
+    for (let i = 0; i < 1000 && mailed() === 0; i += 1) await runIntro({ scope: 'live', store, now: at(i * 2) });
     assert.equal(mailed(), 1);
   });
 
@@ -341,7 +341,7 @@ describe('review findings: starvation, alert delivery, held maybe', () => {
     const slow = () => (t += 2000);
     for (let i = 0; i < 4; i += 1) {
       t = 0;
-      await runIntro({ store, now: at(i * 2), clock: slow });
+      await runIntro({ scope: 'live', store, now: at(i * 2), clock: slow });
     }
     assert.equal(introMails(store).filter((m) => m.html.includes('HSBS-SLOW')).length, 1);
   });
@@ -355,7 +355,7 @@ describe('review findings: starvation, alert delivery, held maybe', () => {
     const mailed = () => introMails(store).filter((m) => m.html.includes('HSBS-DEEP')).length;
     for (let i = 0; i < 150 && mailed() === 0; i += 1) {
       const before = store.inspect.calls.filter((c) => c.op === 'read' && c.list === 'Referrals').length;
-      await runIntro({ store, now: at(i * 2) });
+      await runIntro({ scope: 'live', store, now: at(i * 2) });
       const reads = store.inspect.calls.filter((c) => c.op === 'read' && c.list === 'Referrals').length - before;
       assert.ok(reads <= 2, 'one tail page and one sweep page');
     }
@@ -376,7 +376,7 @@ describe('review findings: starvation, alert delivery, held maybe', () => {
     let head = 0;
     for (let i = 0; i < 80 && mailed() === 0; i += 1) {
       t = 0;
-      await runIntro({ store, now: at(i * 2), clock: () => t });
+      await runIntro({ scope: 'live', store, now: at(i * 2), clock: () => t });
       const lock = base.inspect.rows('Field Send Log').find((x) => x.fields.Kind === 'lock');
       assert.ok(lock.fields.CaseId > head, 'the tail cursor moved');
       head = lock.fields.CaseId;
@@ -396,9 +396,9 @@ describe('review findings: starvation, alert delivery, held maybe', () => {
         'Rep Roster': [],
       },
     });
-    const first = await runIntro({ store, now: at(0) });
+    const first = await runIntro({ scope: 'live', store, now: at(0) });
     assert.deepEqual([first.scanned, first.deferred], [25, 5]);
-    await runIntro({ store, now: at(6) });
+    await runIntro({ scope: 'live', store, now: at(6) });
     assert.equal(introMails(store).length, 30, 'the 5 deferred are mailed on the next run');
   });
 
@@ -406,7 +406,7 @@ describe('review findings: starvation, alert delivery, held maybe', () => {
   async function withArrivals(store) {
     for (let i = 0; i < 20; i += 1) {
       await store.create({ list: 'Referrals', fields: { ...REFERRAL, Title: `HSBS-NEW${i}` } });
-      await runIntro({ store, now: at(i * 2) });
+      await runIntro({ scope: 'live', store, now: at(i * 2) });
     }
   }
 
@@ -432,7 +432,7 @@ describe('review findings: starvation, alert delivery, held maybe', () => {
     for (let i = 0; i < 20; i += 1) {
       for (let k = 0; k < 20; k += 1) await base.create({ list: 'Referrals', fields: { ...REFERRAL, Title: `HSBS-F${i}-${k}` } });
       t = 0;
-      await runIntro({ store, now: at(i * 2), clock: () => t });
+      await runIntro({ scope: 'live', store, now: at(i * 2), clock: () => t });
     }
     assert.equal(logs(base).find((r) => r.fields.Title === 'intro:1').fields.Result, 'Sent', 'the first referral was retried');
   });
@@ -444,7 +444,7 @@ describe('review findings: starvation, alert delivery, held maybe', () => {
       lists: { 'Field Settings': SETTINGS, Routing: ROUTING, Referrals: [{ ...REFERRAL }], 'Service Cases': [], 'Field Send Log': [], 'Rep Roster': [] },
       faults: [{ op: 'read', list: 'Field Send Log', nth: 4, mode: 'fail' }],
     });
-    await Promise.all([runIntro({ store: faulty, now: at(0) }), runIntro({ store: faulty, now: at(0) })]);
+    await Promise.all([runIntro({ scope: 'live', store: faulty, now: at(0) }), runIntro({ scope: 'live', store: faulty, now: at(0) })]);
     assert.ok(cases(faulty).length <= 1);
     assert.ok(introMails(faulty).length <= 1);
     assert.ok(store);
@@ -458,14 +458,14 @@ describe('review findings: starvation, alert delivery, held maybe', () => {
     for (let i = 0; i < 20; i += 1) {
       await base.create({ list: 'Referrals', fields: { ...REFERRAL, Title: `HSBS-S${i}` } });
       t = 0;
-      await runIntro({ store, now: at(i * 2), clock: () => t });
+      await runIntro({ scope: 'live', store, now: at(i * 2), clock: () => t });
     }
     assert.equal(logs(base).find((r) => r.fields.Title === 'intro:1').fields.Result, 'Sent');
   });
 
   test('two requests racing for a missing lock: one runs, one case, one mail', async () => {
     const store = world();
-    const [a, b] = await Promise.all([runIntro({ store, now: at(0) }), runIntro({ store, now: at(0) })]);
+    const [a, b] = await Promise.all([runIntro({ scope: 'live', store, now: at(0) }), runIntro({ scope: 'live', store, now: at(0) })]);
     assert.deepEqual([a.skipped, b.skipped].filter(Boolean), ['locked']);
     assert.equal(cases(store).length, 1);
     assert.equal(introMails(store).length, 1);
@@ -493,7 +493,7 @@ describe('review findings: starvation, alert delivery, held maybe', () => {
 describe('switches, settings and the lock', () => {
   test('dry run plans and writes and sends nothing', async () => {
     const store = world();
-    const answer = await runIntro({ store, now: at(0), dryRun: true });
+    const answer = await runIntro({ scope: 'live', store, now: at(0), dryRun: true });
     assert.equal(store.inspect.writes, 0);
     assert.equal(store.inspect.sent.length, 0);
     assert.deepEqual([answer.dryRun, answer.scanned, answer.plan.create_case], [true, 1, 1]);
@@ -501,28 +501,28 @@ describe('switches, settings and the lock', () => {
 
   test('IntroEnabled No stops the job', async () => {
     const store = world({}, { settings: [...SETTINGS, { Title: 'IntroEnabled', Value: 'No' }] });
-    assert.equal((await runIntro({ store, now: at(0) })).skipped, 'off');
+    assert.equal((await runIntro({ scope: 'live', store, now: at(0) })).skipped, 'off');
     assert.equal(store.inspect.writes, 0);
   });
 
   test('a missing Settings row is a settings error and writes nothing', async () => {
     const store = world({}, { settings: SETTINGS.slice(0, 2) });
-    await assert.rejects(runIntro({ store, now: at(0) }), IntroSettingsError);
+    await assert.rejects(runIntro({ scope: 'live', store, now: at(0) }), IntroSettingsError);
     assert.equal(store.inspect.writes, 0);
   });
 
   test('a fresh lock skips the run, a stale one is taken over', async () => {
     const held = (minutes) => ({ 'Field Send Log': [{ Title: 'lock:intro', Kind: 'lock', Result: 'Held', LastTry: at(-minutes).toISOString() }] });
     const fresh = world({}, { extra: held(LOCK_MINUTES - 1) });
-    assert.equal((await runIntro({ store: fresh, now: at(0) })).skipped, 'locked');
+    assert.equal((await runIntro({ scope: 'live', store: fresh, now: at(0) })).skipped, 'locked');
     assert.equal(cases(fresh).length, 0);
     const stale = world({}, { extra: held(LOCK_MINUTES + 1) });
-    assert.equal((await runIntro({ store: stale, now: at(0) })).introduced, 1);
+    assert.equal((await runIntro({ scope: 'live', store: stale, now: at(0) })).introduced, 1);
   });
 
   test('the answer carries counts only: no name, address or id', async () => {
     const store = world({ Solutions: ['HealthFirst', 'eAssist'] });
-    const answer = JSON.stringify(await runIntro({ store, now: at(0) }));
+    const answer = JSON.stringify(await runIntro({ scope: 'live', store, now: at(0) }));
     for (const secret of ['@', 'HSBS-F90', 'North Side', 'HealthFirst', 'eAssist']) assert.ok(!answer.includes(secret), secret);
   });
 });
