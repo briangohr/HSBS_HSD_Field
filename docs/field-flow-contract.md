@@ -30,6 +30,7 @@ route answers 404 and no flow is called.
 | `GATEWAY_SECRET` | Sent as header `X-GW-Secret`. The flow refuses a call without it. At least 16 characters | Yes |
 | `INTRO_CODE_ENABLED` | The intro job `POST /api/jobs/intro` (below), exactly `true` (and `REP_APP_ENABLED` and `GATEWAY_ENABLED`). Off: 404, nothing read, written or sent | No |
 | `INTRO_CODE_DRY_RUN` | Exactly `true`: the intro job reads and plans but writes and sends nothing | No |
+| `INTRO_SCOPE` | Exactly `live`: the intro job works real referrals. Anything else, or unset: TEST only, behind the TEST fence (intro job, below). Set `live` only on Brian's go | No |
 | `JOB_SECRET` | Sent by a timer flow as header `X-Job-Secret`. At least 16 characters. A wrong or missing one is 401 | Yes |
 | `PARTNER_OFFICE_CHECK` | The partner page asks the office count on a Direct Dental Group lead (7F, below), exactly `true` (and `PARTNER_PAGE_ENABLED`). Off: no question, and `/api/partner-save` sends every `offices` blank, so no lead earns the group amount | No |
 | `PARTNER_DEAL_VALUE_ENABLED` | The partner page asks an optional Year 1 deal value on Demo set, Proposal and Signed, and the 7F save sends `dealValue` (7F, below), exactly `true` (and `PARTNER_PAGE_ENABLED`). Off: no field, `readLead` drops `dealValue`, and the save body has no `dealValue` key, exactly as before | No |
@@ -827,8 +828,22 @@ two 3F intro flows once Brian switches it on (not before Fri 12/4). Everything g
   referrals from `Tries` up to the head `CaseId`, then wraps to the top. The tail then takes new
   referrals after `CaseId` with the rest of the run. So a failed send is still retried, or a maybe
   still alerted, however fast new ones arrive. Spent rows are stepped past at no cost.
-- A lock row `lock:intro` in Field Send Log stops overlap and frees itself after 4 minutes.
-- Answers: 404 flags off, 401 bad secret, 200 `{ok, skipped?, scanned, introduced, held, retried,
+- A lock row `lock:intro` in Field Send Log stops overlap and frees itself after 4 minutes. A TEST
+  run uses its own lock row `lock:intro:test`, so it never takes the live lock or moves its cursor.
+- TEST scope (the default, `INTRO_SCOPE` not exactly `live`). The gateway points at the live
+  Field site, so Referrals and Service Cases also hold real work. The job then runs behind the
+  TEST fence (`src/lib/test-scope.mjs`, Codex review of PR 76, P1):
+  - Every read of Referrals or Service Cases adds the clause `Test eq true` (the flow writes
+    `Test eq 1`), and the fence drops any row that comes back without Test true.
+  - A create goes only to Field Send Log, or to Service Cases with Test true. A patch goes only
+    to Field Send Log, or to a Referrals or Service Cases row the fence read or made as TEST, and
+    never sets Test. Every other write is refused as `not_allowed`, with nothing posted.
+  - A mail goes out only when its subject starts `[TEST] `. The gateway's mail allow list still
+    applies on top.
+  - Proof (`src/lib/test-scope.test.mjs`): with one TEST and one non-TEST referral due, three
+    runs give the non-TEST control 0 creates, 0 patches and 0 mail, while the TEST referral gets
+    its case, its one `[TEST]` mail and its stamp.
+- Answers: 404 flags off, 401 bad secret, 200 `{ok, skipped?, scope, scanned, introduced, held, retried,
   alerts, deferred, dryRun, plan}` (counts only, never a name, address or id), 503 `{ok:false, error}` with
   `settings` or `failed`.
 

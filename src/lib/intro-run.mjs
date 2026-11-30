@@ -10,6 +10,9 @@
 //   - One job at a time (a lock row). A lock older than 4 minutes is stale.
 //   - The answer holds counts only. No name, address or id leaves this module.
 //   - Dry run reads and plans. It writes and sends nothing.
+//   - Scope 'test' (the default) runs behind the TEST fence in test-scope.mjs: only rows marked
+//     Test are read, written or patched on the shared lists, and only [TEST] mail goes out. A TEST
+//     run keeps its own lock row, so it never moves the cursor a live run reads.
 
 import { etDate } from './field-rules.mjs';
 import { GatewayError } from './gateway.mjs';
@@ -26,6 +29,7 @@ import {
   readRoute,
   unknownKey,
 } from './intro-plan.mjs';
+import { testOnlyStore } from './test-scope.mjs';
 
 export const LOCK_MINUTES = 4;
 /** Most referrals one run works, so a backlog cannot run past the function limit. */
@@ -42,6 +46,8 @@ const SWEEP_BUDGET_MS = 10_000;
 const HARD_STOP_MS = 40_000;
 const STALE_RETRIES = 3;
 const SENT_DISPATCH = 'Sent delivery unverified';
+/** The one-job lock row's Title, per scope. */
+export const LOCK_TITLES = Object.freeze({ live: 'lock:intro', test: 'lock:intro:test' });
 
 const kindOf = (err) => (err && typeof err === 'object' && 'kind' in err ? String(err.kind) : 'failed');
 const iso = (ms) => new Date(ms).toISOString();
@@ -123,25 +129,28 @@ async function patchFresh(store, list, row, fields) {
 }
 
 /**
- * @param {{ store: any, now?: Date, dryRun?: boolean }} job
- * @returns {Promise<{ ok: true, skipped?: string, scanned: number, introduced: number, held: number, retried: number, alerts: number, deferred: number, dryRun: boolean, plan: Record<string, number> }>}
+ * @param {{ store: any, now?: Date, dryRun?: boolean, scope?: 'test' | 'live' }} job
+ * @returns {Promise<{ ok: true, skipped?: string, scope: 'test' | 'live', scanned: number, introduced: number, held: number, retried: number, alerts: number, deferred: number, dryRun: boolean, plan: Record<string, number> }>}
  */
-export async function runIntro({ store, now = new Date(), dryRun = false, clock = Date.now }) {
+export async function runIntro({ store: raw, now = new Date(), dryRun = false, clock = Date.now, scope = 'test' }) {
+  if (scope !== 'test' && scope !== 'live') throw new Error('intro: scope must be test or live');
+  const store = scope === 'live' ? raw : testOnlyStore(raw);
+  const lockTitle = LOCK_TITLES[scope];
   const nowMs = now.getTime();
   const startedAt = clock();
   const today = etDate(now);
-  const out = { ok: /** @type {const} */ (true), scanned: 0, introduced: 0, held: 0, retried: 0, alerts: 0, deferred: 0, dryRun, plan: /** @type {Record<string, number>} */ ({}) };
+  const out = { ok: /** @type {const} */ (true), scope, scanned: 0, introduced: 0, held: 0, retried: 0, alerts: 0, deferred: 0, dryRun, plan: /** @type {Record<string, number>} */ ({}) };
 
   const settings = await readSettings(store);
   if (!settings.enabled) return { ...out, skipped: 'off' };
 
   let lock;
   if (!dryRun) {
-    lock = await takeLock(store, nowMs);
+    lock = await takeLock(store, nowMs, lockTitle);
     if (!lock) return { ...out, skipped: 'locked' };
   }
   // Where the last run stopped. Every run resumes after it, so no row waits behind stuck ones.
-  const cursor = lock ? { head: lock.head, sweep: lock.sweep } : await readCursor(store);
+  const cursor = lock ? { head: lock.head, sweep: lock.sweep } : await readCursor(store, lockTitle);
   try {
     await work();
   } finally {
@@ -441,15 +450,15 @@ function caseFields(ref, service, route, settings) {
 }
 
 /** Take the one-job lock. Undefined when another job holds it. */
-async function takeLock(store, nowMs) {
-  const rows = await lockRows(store);
+async function takeLock(store, nowMs, title) {
+  const rows = await lockRows(store, title);
   const found = rows[0];
   if (!found) {
     let made;
     try {
       made = await store.create({
         list: 'Field Send Log',
-        fields: { Title: 'lock:intro', Kind: 'lock', CaseId: 0, Result: 'Held', Tries: 0, LastTry: iso(nowMs), Note: '' },
+        fields: { Title: title, Kind: 'lock', CaseId: 0, Result: 'Held', Tries: 0, LastTry: iso(nowMs), Note: '' },
       });
     } catch {
       return undefined;
@@ -457,7 +466,7 @@ async function takeLock(store, nowMs) {
     // Two requests can both see no lock and both create one. The gateway does not enforce unique
     // titles, so the lowest id is the lock and every other creator backs off.
     // Fail closed: run only when a reread proves this row is the lowest-id lock.
-    const after = await lockRows(store).catch(() => null);
+    const after = await lockRows(store, title).catch(() => null);
     if (!after || after[0]?.id !== made.id) {
       try {
         await store.patch({ list: 'Field Send Log', id: made.id, etag: made.etag, fields: { Result: 'Free', LastTry: iso(nowMs) } });
@@ -486,12 +495,12 @@ function cursorOf(row) {
 }
 
 /** Dry run reads the cursor without taking the lock. */
-async function readCursor(store) {
-  return cursorOf((await lockRows(store))[0]);
+async function readCursor(store, title) {
+  return cursorOf((await lockRows(store, title))[0]);
 }
 
 /** Every lock row, lowest id first. The lowest id is the lock. */
-async function lockRows(store) {
-  const { items } = await store.read({ list: 'Field Send Log', where: [{ column: 'Title', op: 'eq', value: 'lock:intro' }], top: 10 });
+async function lockRows(store, title) {
+  const { items } = await store.read({ list: 'Field Send Log', where: [{ column: 'Title', op: 'eq', value: title }], top: 10 });
   return [...items].sort((x, y) => x.id - y.id);
 }

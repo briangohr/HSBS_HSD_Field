@@ -2,6 +2,8 @@
 // `src/pages/api/jobs/intro.ts` is a thin wrapper. The timer flow posts here every few minutes
 // with header X-Job-Secret. Off (404) unless REP_APP_ENABLED, GATEWAY_ENABLED and
 // INTRO_CODE_ENABLED are all exactly true. INTRO_CODE_DRY_RUN=true plans and writes nothing.
+// INTRO_SCOPE=live lets the job work real referrals. Anything else, or unset, is TEST only: the
+// job runs behind the TEST fence (test-scope.mjs) and touches no real row and sends no real mail.
 // The answer holds counts only. This module never logs a name, an address or an id.
 
 import { timingSafeEqual } from 'node:crypto';
@@ -9,6 +11,9 @@ import { gatewayEnabled, gatewayStore } from './gateway.mjs';
 import { IntroSettingsError, runIntro } from './intro-run.mjs';
 
 const env = (k) => (typeof process === 'undefined' ? undefined : process.env[k]);
+
+/** 'live' only when INTRO_SCOPE is exactly live. Fails closed to 'test'. */
+export const introScope = () => (env('INTRO_SCOPE') === 'live' ? 'live' : 'test');
 
 export const introCodeEnabled = () => gatewayEnabled() && env('INTRO_CODE_ENABLED') === 'true';
 
@@ -29,7 +34,7 @@ export async function introJob({ secret, store = gatewayStore, now = new Date() 
   if (!introCodeEnabled()) return { status: 404, body: { error: 'Not found.' } };
   if (!jobSecretOk(secret)) return { status: 401, body: { error: 'unauthorized' } };
   try {
-    return { status: 200, body: await runIntro({ store, now, dryRun: env('INTRO_CODE_DRY_RUN') === 'true' }) };
+    return { status: 200, body: await runIntro({ store, now, dryRun: env('INTRO_CODE_DRY_RUN') === 'true', scope: introScope() }) };
   } catch (err) {
     const kind = err instanceof IntroSettingsError ? 'settings' : err && typeof err === 'object' && 'kind' in err ? String(err.kind) : 'failed';
     console.error(`intro job: ${kind}`);
