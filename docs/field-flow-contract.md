@@ -795,7 +795,10 @@ another writer made in between, and a later patch with that etag would overwrite
 unseen (Codex review of PR 76, P2). The build refuses a patch that answers anything but the write's
 own ETag header (no fallback), and any SharePoint read in the patch branch, at any depth. Before anything calls the gateway, re-run the G0 patch checks on a TEST row after
 the rotation import: patch with etag E1 answers E2, a patch with E2 answers 200, a patch with E1
-answers 412. A failure inside `read` answers 502 `failed`. A failure before the mail step in
+answers 412. Also re-run the skip check: a read with `where` Title `eq` the text
+"skip" answers 200, and a read with a top-level `skip` answers 400. The read guard refuses only a
+top-level `skip` property; the first build searched the whole body text and refused that Title
+(Codex review of PR 76, P2). A failure inside `read` answers 502 `failed`. A failure before the mail step in
 `send` answers 400 `failed` (no mail went out).
 
 G0 probe on TEST rows (Field Send Log rows 1 to 3, Gateway Mail Allow holding only Brian's own
