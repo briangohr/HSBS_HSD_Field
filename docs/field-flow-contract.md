@@ -790,11 +790,10 @@ arguments and `removeProperty()` on a name with a dot, because both import fine 
 at run time. It also refuses a create, patch or send that may retry: a call that timed out
 may have worked, and the connector's own retry would write or mail twice, so these actions
 use `retryPolicy` none and the caller gets "maybe". The live flow gets this with the secret
-rotation import, before anything calls it. A patch answers the etag from the ETag header of its
-own MERGE answer. It never reads the row again: a read after the write can return the version
+rotation import, before anything calls it. A read after the write can return the version
 another writer made in between, and a later patch with that etag would overwrite that writer
-unseen (Codex review of PR 76, P2). The build refuses a patch that answers any other etag or reads
-after the write. Before anything calls the gateway, re-run the G0 patch checks on a TEST row after
+unseen (Codex review of PR 76, P2). The build refuses a patch that answers anything but the write's
+own ETag header (no fallback), and any SharePoint read in the patch branch, at any depth. Before anything calls the gateway, re-run the G0 patch checks on a TEST row after
 the rotation import: patch with etag E1 answers E2, a patch with E2 answers 200, a patch with E1
 answers 412. A failure inside `read` answers 502 `failed`. A failure before the mail step in
 `send` answers 400 `failed` (no mail went out).

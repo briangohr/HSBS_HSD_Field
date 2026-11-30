@@ -1,7 +1,5 @@
-// The HSBS GW flow builder's own checks, run on every PR (Codex review of PR 76, P2). The builder
-// is Python and is not run by CI otherwise, so a change that breaks a rule the live flow depends
-// on would import cleanly and fail later. Each rule here is checked on the real definition and on
-// a copy broken on purpose. Writes nothing and needs no secret: the build uses a placeholder.
+// The HSBS GW flow builder's checks, on the shipped definition and on copies broken on purpose.
+// The Python builder runs nowhere else in CI. Writes nothing and needs no secret.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
@@ -29,10 +27,14 @@ test('the shipped definition passes the builder checks', () => {
   assert.equal(py("m.check(d)\nprint('ok')"), 'ok');
 });
 
-test('patch answers the etag of its own write, from the Merge_row answer headers', () => {
+test('patch answers exactly the ETag header of its own write, with no fallback', () => {
   const etag = py("print(d['actions']['Op']['cases']['Patch']['actions']['Patch_200']['inputs']['body']['etag'])");
-  assert.match(etag, /outputs\('Merge_row'\)\?\['headers'\]/);
-  assert.doesNotMatch(etag, /body\(/);
+  assert.equal(etag, "@coalesce(outputs('Merge_row')?['headers']?['ETag'], outputs('Merge_row')?['headers']?['etag'])");
+});
+
+test('a fallback to the request etag is refused: a stale version would pass as the new one', () => {
+  const fallback = "@coalesce(outputs('Merge_row')?['headers']?['ETag'], outputs('Merge_row')?['headers']?['etag'], triggerBody()?['etag'])";
+  assert.match(refusal(`pa['Patch_200']['inputs']['body']['etag'] = ${JSON.stringify(fallback)}`), /^refused: patch etag must come from the Merge_row answer/);
 });
 
 test('a read after the write is refused: it could hand back another writer version', () => {
@@ -42,6 +44,16 @@ test('a read after the write is refused: it could hand back another writer versi
 
 test('a read added beside the write is refused too', () => {
   assert.match(refusal("pa['Get_after'] = m.sp('GET', 'x', {'Merge_row': m.OK})"), /^refused: patch must not read after the write/);
+});
+
+test('a read nested in a Scope after the write is refused', () => {
+  const scope = "{'type': 'Scope', 'runAfter': {'Merge_row': m.OK}, 'actions': {'Get_after': m.sp('GET', 'x', {})}}";
+  assert.match(refusal(`pa['After_scope'] = ${scope}`), /^refused: patch must not read after the write: \['Get_after'\]/);
+});
+
+test('a read nested in an If branch is refused', () => {
+  const branch = "m.cond({'equals': [True, True]}, {}, {'Get_after': m.sp('GET', 'x', {})}, {'Merge_row': m.OK})";
+  assert.match(refusal(`pa['After_if'] = ${branch}`), /^refused: patch must not read after the write: \['Get_after'\]/);
 });
 
 test('an etag from anywhere but the write answer is refused', () => {
