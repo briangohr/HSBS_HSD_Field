@@ -67,17 +67,16 @@ const lists = (referral) => ({
 async function introWrites() {
   const writes = [];
   const runs = [
-    { referral: { Solutions: ['HealthFirst', STAFF] }, faults: [], scope: 'live' },
-    { referral: { Solutions: ['HealthFirst'] }, faults: [], scope: 'test' },
-    { referral: { Solutions: ['eAssist'] }, faults: [], scope: 'live' },
-    { referral: { Solutions: ['HealthFirst'] }, faults: [{ op: 'send', nth: 1, mode: 'fail' }], scope: 'live' },
+    { referral: { Solutions: ['HealthFirst', STAFF] }, scope: 'live' },
+    { referral: { Solutions: ['HealthFirst'] }, scope: 'test' },
+    { referral: { Solutions: ['eAssist'] }, scope: 'live' },
+    // Three failed sends: the job gives up and records the tries on the referral.
+    { referral: { Solutions: ['HealthFirst'] }, faults: [1, 2, 3].map((nth) => ({ op: 'send', nth, mode: 'fail' })), scope: 'live' },
   ];
   for (const { referral, faults, scope } of runs) {
     const raw = createFakeStore({ lists: lists(referral), faults });
     const store = {
       ...raw,
-      read: raw.read,
-      send: raw.send,
       async create(req) {
         writes.push({ op: 'create', list: req.list, keys: Object.keys(req.fields ?? {}) });
         return raw.create(req);
@@ -94,25 +93,31 @@ async function introWrites() {
   return writes;
 }
 
-test('the intro job writes Service Cases, Referrals and Field Send Log', async () => {
-  const lists = new Set((await introWrites()).map((w) => `${w.op} ${w.list}`));
-  for (const want of ['create Service Cases', 'patch Referrals', 'create Field Send Log', 'patch Field Send Log']) {
-    assert.ok(lists.has(want), `no ${want} seen, so this test would not catch its permission going`);
+// The worlds are fixed, so one run serves every test.
+const WRITES = introWrites();
+
+test('the intro job writes Service Cases, Referrals and Field Send Log, and gives up on a referral', async () => {
+  const writes = await WRITES;
+  const seen = new Set(writes.map((w) => `${w.op} ${w.list}`));
+  for (const want of ['create Service Cases', 'patch Service Cases', 'patch Referrals', 'create Field Send Log', 'patch Field Send Log']) {
+    assert.ok(seen.has(want), `no ${want} seen, so this test would not catch its permission going`);
   }
+  const gaveUp = writes.some((w) => w.op === 'patch' && w.list === 'Referrals' && w.keys.includes('Intro_x0020_Tries'));
+  assert.ok(gaveUp, 'no retry limit recorded, so this test would not catch Intro Tries permission going');
 });
 
 test('the built gateway allows every column the intro job creates or patches', async () => {
-  assert.deepEqual(refused(await introWrites(), builtRules()), []);
+  assert.deepEqual(refused(await WRITES, builtRules()), []);
 });
 
 test('a Service Cases create column taken off the allow list fails the check', async () => {
   const rules = builtRules("rules['Service Cases']['create'].remove('Stage')");
-  assert.deepEqual(refused(await introWrites(), rules), ['create Service Cases Stage']);
+  assert.deepEqual(refused(await WRITES, rules), ['create Service Cases Stage']);
 });
 
 test('all Service Cases create columns taken off fails it for each one', async () => {
   const rules = builtRules("rules['Service Cases']['create'] = []");
-  const out = refused(await introWrites(), rules);
+  const out = refused(await WRITES, rules);
   for (const col of ['Title', 'ReferralId', 'Owner', 'Receivername', 'Receiveremail', 'Service', 'Status', 'Dispatch', 'Stage', 'Test']) {
     assert.ok(out.includes(`create Service Cases ${col}`), col);
   }
