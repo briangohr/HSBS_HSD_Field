@@ -148,7 +148,7 @@ export async function runIntro({ store: raw, now = new Date(), dryRun = false, c
 
   let lock;
   if (!dryRun) {
-    lock = await takeLock(store, nowMs, LOCK_TITLE);
+    lock = await takeLock(store, nowMs);
     if (!lock) return { ...out, skipped: 'locked' };
   }
   // Where the last run stopped. Every run resumes after it, so no row waits behind stuck ones.
@@ -159,7 +159,7 @@ export async function runIntro({ store: raw, now = new Date(), dryRun = false, c
   let cursorRead = false;
   try {
     if (scope === 'test') cursor = cursorOf(await findLog(store, TEST_CURSOR_TITLE));
-    else cursor = lock ? { head: lock.head, sweep: lock.sweep } : await readCursor(store, LOCK_TITLE);
+    else cursor = lock ? { head: lock.head, sweep: lock.sweep } : await readCursor(store);
     cursorRead = true;
     await work();
   } finally {
@@ -468,15 +468,15 @@ function caseFields(ref, service, route, settings) {
 }
 
 /** Take the one-job lock. Undefined when another job holds it. */
-async function takeLock(store, nowMs, title) {
-  const rows = await lockRows(store, title);
+async function takeLock(store, nowMs) {
+  const rows = await lockRows(store);
   const found = rows[0];
   if (!found) {
     let made;
     try {
       made = await store.create({
         list: 'Field Send Log',
-        fields: { Title: title, Kind: 'lock', CaseId: 0, Result: 'Held', Tries: 0, LastTry: iso(nowMs), Note: '' },
+        fields: { Title: LOCK_TITLE, Kind: 'lock', CaseId: 0, Result: 'Held', Tries: 0, LastTry: iso(nowMs), Note: '' },
       });
     } catch {
       return undefined;
@@ -484,7 +484,7 @@ async function takeLock(store, nowMs, title) {
     // Two requests can both see no lock and both create one. The gateway does not enforce unique
     // titles, so the lowest id is the lock and every other creator backs off.
     // Fail closed: run only when a reread proves this row is the lowest-id lock.
-    const after = await lockRows(store, title).catch(() => null);
+    const after = await lockRows(store).catch(() => null);
     if (!after || after[0]?.id !== made.id) {
       try {
         await store.patch({ list: 'Field Send Log', id: made.id, etag: made.etag, fields: { Result: 'Free', LastTry: iso(nowMs) } });
@@ -521,12 +521,12 @@ function cursorOf(row) {
 }
 
 /** Dry run reads the cursor without taking the lock. */
-async function readCursor(store, title) {
-  return cursorOf((await lockRows(store, title))[0]);
+async function readCursor(store) {
+  return cursorOf((await lockRows(store))[0]);
 }
 
 /** Every lock row, lowest id first. The lowest id is the lock. */
-async function lockRows(store, title) {
-  const { items } = await store.read({ list: 'Field Send Log', where: [{ column: 'Title', op: 'eq', value: title }], top: 10 });
+async function lockRows(store) {
+  const { items } = await store.read({ list: 'Field Send Log', where: [{ column: 'Title', op: 'eq', value: LOCK_TITLE }], top: 10 });
   return [...items].sort((x, y) => x.id - y.id);
 }
