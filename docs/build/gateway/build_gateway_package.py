@@ -112,6 +112,9 @@ VAL = ("if(equals(item()?['value'], null), 'null', "
        "if(equals(string(item()?['value']), item()?['value']), concat('''', replace(string(item()?['value']), '''', ''''''), ''''), "
        "if(or(equals(item()?['value'], true), equals(item()?['value'], false)), if(equals(item()?['value'], true), '1', '0'), "
        "string(item()?['value']))))")
+# Offset paging is refused: SharePoint ignores $skip on list items. contains() on an object
+# checks its keys, so only a top-level skip property counts, never a value that reads "skip".
+NO_SKIP = f"@contains({B}, 'skip')"
 read_actions = {
     'Read_list_ok': list_guard('read', {}),
     'Sel': compose(f"@if(empty(coalesce({B}?['select'], json('[]'))), {L}?['read'], {B}?['select'])", {'Read_list_ok': OK}),
@@ -128,7 +131,7 @@ read_actions = {
     'Shape_ok': cond({'and': [{'equals': ["@length(body('Bad_ops'))", 0]}, {'lessOrEquals': ["@length(outputs('Where'))", 10]},
                               {'greaterOrEquals': ["@outputs('Top')", 1]}, {'lessOrEquals': ["@outputs('Top')", 500]},
                               {'lessOrEquals': ["@length(body('Gt_ops'))", 1]},
-                              {'equals': [f"@contains(string({B}), '\"skip\"')", False]}]}, {},
+                              {'equals': [NO_SKIP, False]}]}, {},
                      {'Shape_400': respond(400, {'ok': False, 'error': 'bad_request'}, {}), 'Shape_stop': stop({'Shape_400': OK})}, {'Cols_ok': OK}),
     'Clauses': select("@outputs('Where')", f"@concat(item()?['column'], ' ', item()?['op'], ' ', {VAL})", {'Shape_ok': OK}),
     'Filter': compose("@join(body('Clauses'), ' and ')", {'Clauses': OK}),
@@ -261,25 +264,15 @@ def check(defn):
     assert 'createArray()' not in text, 'createArray() with no arguments fails at run time; use json([])'
     for name in removed_names(text):
         assert '.' not in name, f'removeProperty() refuses a name with a dot: {name}'
-    names = []
-    def walk(actions):
+    def every(actions):
+        """Each action's name and body, at every depth: actions, else, every case, default."""
         for name, a in actions.items():
-            names.append(name)
-            walk(a.get('actions', {}))
-            walk(a.get('else', {}).get('actions', {}))
-            for case in a.get('cases', {}).values():
-                walk(case.get('actions', {}))
-            walk(a.get('default', {}).get('actions', {}))
-    walk(defn['actions'])
-    found = {}
-    def find(actions):
-        for name, a in actions.items():
-            found[name] = a
-            find(a.get('actions', {}))
-            find(a.get('else', {}).get('actions', {}))
-            for case in a.get('cases', {}).values():
-                find(case.get('actions', {}))
-    find(defn['actions'])
+            yield name, a
+            for branch in (a.get('actions', {}), a.get('else', {}).get('actions', {}), a.get('default', {}).get('actions', {}),
+                           *(case.get('actions', {}) for case in a.get('cases', {}).values())):
+                yield from every(branch)
+    names = [name for name, _ in every(defn['actions'])]
+    found = dict(every(defn['actions']))
     for name in NO_RETRY:
         assert found[name]['inputs'].get('retryPolicy') == {'type': 'none'}, f'{name} must not retry'
     # Written out again on purpose, not PATCH_ETAG: a change to the built answer must also change
@@ -288,16 +281,15 @@ def check(defn):
     assert found['Patch_200']['inputs']['body']['etag'] == expected, 'patch etag must come from the Merge_row answer'
     assert found['Patch_200']['runAfter'] == {'Merge_row': OK}, 'patch must answer straight after the write'
     # The patch branch holds no SharePoint read at any depth.
-    def sp_reads(actions):
-        for name, a in actions.items():
-            params = a.get('inputs', {}).get('parameters', {}) if isinstance(a.get('inputs'), dict) else {}
-            if a.get('type') == 'OpenApiConnection' and params.get('parameters/method') == 'GET':
-                yield name
-            for branch in (a.get('actions', {}), a.get('else', {}).get('actions', {}), a.get('default', {}).get('actions', {}),
-                           *(case.get('actions', {}) for case in a.get('cases', {}).values())):
-                yield from sp_reads(branch)
-    reads = list(sp_reads(defn['actions']['Op']['cases']['Patch']['actions']))
+    def is_read(a):
+        params = a.get('inputs', {}).get('parameters', {}) if isinstance(a.get('inputs'), dict) else {}
+        return a.get('type') == 'OpenApiConnection' and params.get('parameters/method') == 'GET'
+    reads = [name for name, a in every(defn['actions']['Op']['cases']['Patch']['actions']) if is_read(a)]
     assert not reads, f'patch must not read after the write: {reads}'
+    # Written out again on purpose: only a top-level skip property is refused, not the word inside a value.
+    shape = found['Shape_ok']['expression']['and']
+    assert {'equals': ["@contains(triggerBody(), 'skip')", False]} in shape, 'read must refuse a top-level skip property'
+    assert 'string(triggerBody())' not in json.dumps(found['Shape_ok']), 'read must not search the whole body text for skip'
     dupes = {n for n in names if names.count(n) > 1}
     assert not dupes, f'action names must be unique across the flow: {sorted(dupes)}'
 

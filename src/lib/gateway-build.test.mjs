@@ -59,3 +59,35 @@ test('a read nested in an If branch is refused', () => {
 test('an etag from anywhere but the write answer is refused', () => {
   assert.match(refusal("pa['Patch_200']['inputs']['body']['etag'] = \"@triggerBody()?['etag']\""), /^refused: patch etag must come from the Merge_row answer/);
 });
+
+// The read guard's skip clause, evaluated the way the flow does it (MS Learn, contains(): a string
+// finds a substring, an array a value, an object a key). Only the forms the clause uses.
+function skipRefused(expr, body) {
+  const m = /^@contains\((triggerBody\(\)|string\(triggerBody\(\)\)), '([^']*)'\)$/.exec(expr);
+  assert.ok(m, `unexpected skip clause: ${expr}`);
+  const of = m[1] === 'triggerBody()' ? body : JSON.stringify(body);
+  if (typeof of === 'string') return of.includes(m[2]);
+  if (Array.isArray(of)) return of.includes(m[2]);
+  return Object.hasOwn(of, m[2]);
+}
+const skipClause = () =>
+  JSON.parse(py("import json\nprint(json.dumps([c for c in d['actions']['Op']['cases']['Read']['actions']['Shape_ok']['expression']['and'] if 'skip' in json.dumps(c)]))"));
+
+test('the read guard refuses a top-level skip property', () => {
+  const [clause] = skipClause();
+  assert.deepEqual(clause.equals[1], false);
+  assert.equal(skipRefused(clause.equals[0], { list: 'Routing', skip: 100 }), true);
+});
+
+test('a Title equal to the word skip is not refused as paging', () => {
+  const [clause] = skipClause();
+  const body = { op: 'read', list: 'Routing', where: [{ column: 'Title', op: 'eq', value: 'skip' }] };
+  assert.equal(skipRefused(clause.equals[0], body), false);
+  // The old guard searched the whole body text and refused this read.
+  assert.equal(skipRefused(`@contains(string(triggerBody()), '"skip"')`, body), true);
+});
+
+test('the old whole-body text search is refused by the builder', () => {
+  const out = py(`bad = copy.deepcopy(d)\nsh = bad['actions']['Op']['cases']['Read']['actions']['Shape_ok']['expression']['and']\nsh[-1] = {'equals': ["@contains(string(triggerBody()), '\\"skip\\"')", False]}\ntry:\n    m.check(bad)\n    print('passed')\nexcept AssertionError as e:\n    print('refused: ' + str(e))`);
+  assert.equal(out, 'refused: read must refuse a top-level skip property');
+});
