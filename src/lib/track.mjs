@@ -6,7 +6,7 @@
 // id: a title (HSBS-…) is the stable id when the list sent one.
 
 import { displayStatus, displayStatusText } from './partner-status-words.mjs';
-import { HANDED_BACK_WORDS, caseOutcome, referralOutcome } from './case-outcome.mjs';
+import { DATELESS_PARK_FLAG, HANDED_BACK_WORDS, caseOutcome, referralOutcome } from './case-outcome.mjs';
 import { companyName, keyForSolutions } from './rep-companies.mjs';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -138,6 +138,10 @@ function sanitizeLine(raw) {
   // "No change this week" case with Talked To Doctor Yes as reached (Codex post-merge review
   // of PR 72, P1b). A stored choice, never words.
   if (typeof row.talkedToDoctor === 'string') line.talkedToDoctor = s(row.talkedToDoctor, 40);
+  // Park Revisit Date (signed r5). Kept only when it is a real date, so a dated hand-back
+  // stays unflagged after this read and a missing or blank date stays a cleanup item.
+  const parkedUntil = calendarDate(row.parkedUntil);
+  if (parkedUntil) line.parkedUntil = parkedUntil;
   return line;
 }
 
@@ -219,7 +223,8 @@ function routeLabel(row) {
  * disagrees with the tiles or the lead screen (Codex post-merge review of PR 72, P1c):
  * - a won case always reads as won, so Complete (which the partner page still shows as
  *   "Meeting held") and any letter case of a won word agree with the Signed tile;
- * - a handed-back case reads "Handed back to HSBS", never Closed (signed r5);
+ * - a handed-back case reads "Handed back to HSBS", never Closed (signed r5). A dateless
+ *   one also carries the cleanup words on `flag`; a dated one does not;
  * - a word the signed mapping does not hold (plain "Closed", say) is no outcome, so when its
  *   display words would read closed or signed it reads "Waiting on <company>'s update", as
  *   the lead screen's chip does.
@@ -257,12 +262,16 @@ export function decorateReferrals(list, today = todayInNewYork()) {
     routeLabel: routeLabel(row),
     bucket: bucketOf(row),
     staleText: staleText(row, today),
-    lines: row.lines.map((line) => ({
-      company: line.company,
-      status: lineWords(line),
-      detail: displayStatusText(line.detail),
-      updatedLabel: line.updatedOn ? `Updated ${shortDate(line.updatedOn)}` : '',
-    })),
+    lines: row.lines.map((line) => {
+      const flagged = caseOutcome(line).flagged;
+      return {
+        company: line.company,
+        status: lineWords(line),
+        ...(flagged ? { flag: DATELESS_PARK_FLAG } : {}),
+        detail: displayStatusText(line.detail),
+        updatedLabel: line.updatedOn ? `Updated ${shortDate(line.updatedOn)}` : '',
+      };
+    }),
     history: [...row.history]
       .sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : 0))
       .map((item) => {

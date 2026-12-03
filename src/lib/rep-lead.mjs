@@ -42,7 +42,7 @@
 
 import { decorateReferrals, isNotQualifiedClose, officeName, sanitizeReferral, shortDate, todayInNewYork } from './track.mjs';
 import { displayStatus, displayStatusText } from './partner-status-words.mjs';
-import { HANDED_BACK_WORDS, caseOutcome } from './case-outcome.mjs';
+import { DATELESS_PARK_FLAG, HANDED_BACK_WORDS, caseOutcome } from './case-outcome.mjs';
 import { companyName, keyForSolutions } from './rep-companies.mjs';
 
 export const SIGNED_WORDS = 'Signed and billed';
@@ -327,7 +327,8 @@ export function nextWords(chip, company) {
  * @typedef {{
  *   id: string, office: string, sentLabel: string, company: string, companyLine?: string, chip: string,
  *   tone: 'open' | 'signed' | 'closed' | 'parked', stale: string, steps: Step[],
- *   contact?: string, update?: { on: string, text: string }, lastUpdated?: string, next?: string
+ *   contact?: string, update?: { on: string, text: string }, lastUpdated?: string, next?: string,
+ *   flag?: string, cases?: { company: string, status: string, flag?: string }[]
  * }} Lead
  */
 
@@ -402,6 +403,16 @@ export function leadViews(list, today = todayInNewYork(), opts = {}) {
       if (lastOn) lead.lastUpdated = `Last updated ${shortDate(lastOn)}.`;
       lead.next = `What happens next: ${nextWords(chip, company)}`;
     }
+    // Signed r5 cleanup item, per case. The chip stays "Handed back to HSBS".
+    // A second partner case is on the Track row too: the main line alone dropped it.
+    if (line && caseOutcome(line).flagged) lead.flag = DATELESS_PARK_FLAG;
+    const cases = d.lines.map((l) => {
+      /** @type {{ company: string, status: string, flag?: string }} */
+      const c = { company: l.company, status: l.status };
+      if (l.flag) c.flag = l.flag;
+      return c;
+    });
+    if (cases.some((c) => c.flag)) lead.cases = cases;
     out.push(lead);
   }
   return out;
