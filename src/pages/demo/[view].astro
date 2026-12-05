@@ -1,0 +1,366 @@
+---
+// One phone of the sealed /demo page (SPEC_SteveDemo r4, rebuilt 12/5/2026 on the real app):
+// /demo/field is Jordan Ellis's app (FSC) and /demo/rgm is Morgan Reyes's (RGM, with My
+// Team). It renders the real rep app component (RepReferral.astro, with MyTeam.astro) with
+// sample people, the sample pay plan and every company on. The answers its screens ask for
+// were built on the server from the sample data with the live routes' own code
+// (src/lib/demo-snapshots.mjs) and are held in the page; a stand-in for the browser's fetch
+// hands them over, so nothing leaves the page: connect-src 'none' and form-action 'none'.
+// The /demo page frames both phones and keeps the demo's state (src/pages/demo/index.astro).
+// Off (404) unless the demo switch is on, and never on production (src/lib/demo.mjs).
+import '../../styles/global.css';
+import RepReferral from '../../components/RepReferral.astro';
+import { secretUrlNotFound } from '../../lib/http';
+import { demoEnabled } from '../../lib/demo.mjs';
+import { FIELD_NEW_ID, QUIET_ID, RGM_NEW_ID, TOKENS } from '../../lib/demo-data.mjs';
+import { demoAnswers, demoPlans } from '../../lib/demo-snapshots.mjs';
+import { todayInNewYork } from '../../lib/track.mjs';
+
+export const prerender = false;
+
+if (!demoEnabled(process.env)) {
+  return secretUrlNotFound();
+}
+const view = Astro.params.view === 'field' || Astro.params.view === 'rgm' ? Astro.params.view : '';
+if (!view) {
+  return secretUrlNotFound();
+}
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+Astro.response.headers.set('X-Frame-Options', 'SAMEORIGIN');
+Astro.response.headers.set('Content-Security-Policy', "connect-src 'none'; form-action 'none'; frame-ancestors 'self'");
+
+const today = todayInNewYork();
+const { plan, staffing } = demoPlans();
+const person = view === 'field' ? { name: 'Jordan Ellis', key: 'DemoField_sample_only_000000' } : { name: 'Morgan Reyes', key: 'DemoRgm_sample_only_0000000' };
+// The page's data: the answers, the stand-in words for a new referral and its id. "<" is
+// escaped so nothing in it can close the script tag.
+const data = JSON.stringify({
+  view,
+  newId: view === 'field' ? FIELD_NEW_ID : RGM_NEW_ID,
+  quietId: QUIET_ID,
+  tokens: TOKENS,
+  ...demoAnswers(view, today), // today, lists, teams
+}).replace(/</g, '\\u003c');
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>{view === 'field' ? 'Field rep view' : 'RGM view'} | HSBS field app demo</title>
+    <link rel="preload" href="/fonts/jost-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/jost-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/jost-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/jost-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <style is:inline>
+      @font-face { font-family: 'Jost'; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/jost-latin-400-normal.woff2') format('woff2'); }
+      @font-face { font-family: 'Jost'; font-style: normal; font-weight: 500; font-display: swap; src: url('/fonts/jost-latin-500-normal.woff2') format('woff2'); }
+      @font-face { font-family: 'Jost'; font-style: normal; font-weight: 600; font-display: swap; src: url('/fonts/jost-latin-600-normal.woff2') format('woff2'); }
+      @font-face { font-family: 'Jost'; font-style: normal; font-weight: 700; font-display: swap; src: url('/fonts/jost-latin-700-normal.woff2') format('woff2'); }
+    </style>
+  </head>
+  <body class="ref" data-demo-view={view}>
+    <script type="application/json" id="dm-data" set:html={data} />
+    <script is:inline>
+      // The stand-in for fetch. It answers the app's own requests from the answers held in
+      // this page, for the demo state the /demo page keeps, and never calls the network.
+      (() => {
+        const data = JSON.parse(document.getElementById('dm-data').textContent);
+        const top = (() => {
+          try {
+            return window.parent !== window && window.parent.dmHub ? window.parent.dmHub : null;
+          } catch {
+            return null;
+          }
+        })();
+        // Opened on its own (not in the /demo page), the phone keeps its own state.
+        let own = { partner: '', field: null, rgm: null, pick: -1 };
+        const hub = top || {
+          get: () => own,
+          subscribe() {},
+          save() {},
+          sent(v, s) {
+            own = { ...own, [v]: s };
+          },
+          pick() {},
+          reset() {},
+        };
+        const kind = (s) => (!s ? 'none' : s.company === 'Staffing' ? (s.practiceType === 'Group' ? 'group' : 'private') : 'hf');
+        const key = (st) => `${st.partner || 'none'}|${kind(st.field)}`;
+        const swap = (answer, sent, tokens) => {
+          if (!sent) return answer;
+          const esc = (v) => JSON.stringify(String(v)).slice(1, -1);
+          const text = JSON.stringify(answer).split(tokens.practice).join(esc(sent.practice)).split(tokens.contact).join(esc(sent.contact));
+          return JSON.parse(text);
+        };
+        const listNow = () => {
+          const st = hub.get();
+          if (data.view === 'field') return swap(data.lists[key(st)], st.field, data.tokens.field);
+          return swap(data.lists[kind(st.rgm)], st.rgm, data.tokens.rgm);
+        };
+        const teamNow = () => {
+          const st = hub.get();
+          const answer = data.teams[key(st)];
+          return answer ? swap(answer, st.field, data.tokens.field) : null;
+        };
+        const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+        const wait = () => new Promise((r) => setTimeout(r, 120));
+        window.dmView = data.view;
+        window.dmHub = hub;
+        window.dmData = { today: data.today, newId: data.newId, quietId: data.quietId };
+        window.fetch = async (input, init) => {
+          const path = new URL(typeof input === 'string' ? input : input.url, location.href).pathname;
+          let body = {};
+          try {
+            body = init && typeof init.body === 'string' ? JSON.parse(init.body) : {};
+          } catch {
+            body = {};
+          }
+          await wait();
+          if (path === '/api/referral-list') return reply(listNow());
+          if (path === '/api/earnings') return reply(listNow().money);
+          if (path === '/api/team') {
+            const t = teamNow();
+            return t ? reply(t) : reply({ none: true, terms: listNow().terms }, 404);
+          }
+          if (path === '/api/referral-check') return reply({});
+          if (path === '/api/referral') {
+            const sent = {
+              company: body.company === 'Staffing' ? 'Staffing' : 'HealthFirst',
+              practiceType: body.practiceType === 'Group' ? 'Group' : body.practiceType === 'Private practice' ? 'Private practice' : '',
+              practice: String(body.practiceName || '').trim(),
+              contact: String(body.contactName || '').trim(),
+              bestWay: String(body.preferredContact || ''),
+              consent: body.permission === true,
+            };
+            // The phone's own script adds the Planned booking (window.dmOnSent), then the
+            // /demo page holds the send so both phones and the middle column see it.
+            hub.sent(data.view, typeof window.dmOnSent === 'function' ? window.dmOnSent(sent) : sent);
+            return reply({ ok: true });
+          }
+          return reply({ error: 'This screen is not in the demo.' }, 404);
+        };
+      })();
+    </script>
+    <header class="ref-top">
+      <div class="ref-logo">
+        <img src="/logos/HSBS_horizontal_color.svg" alt="Henry Schein Business Solutions" height="32" />
+      </div>
+    </header>
+
+    <main class="ref-main" id="main">
+      <RepReferral
+        repName={person.name}
+        referralKey={person.key}
+        submissionId={crypto.randomUUID()}
+        pay={true}
+        payPlan={plan}
+        staffingPlan={staffing}
+        showTeam={view === 'rgm'}
+        companies={['HealthFirst', 'Staffing']}
+        askState={true}
+      />
+    </main>
+
+    <script>
+      // The phone's demo wiring: sample values on Send, the Planned booking box, a refresh
+      // when the /demo page's state changes, and Reset. Everything else is the app's own.
+      import { bookingAfter, bookingBox } from '../../lib/demo.mjs';
+      import { DEMO_SAMPLE } from '../../lib/demo-data.mjs';
+
+      type Sent = { company: string; practiceType?: string; practice: string; contact: string; bestWay: string; consent: boolean; repName?: string };
+      type State = { partner: string; field: Sent | null; rgm: Sent | null; pick: number };
+      type Hub = { get: () => State; subscribe: (id: string, fn: (why: string) => void) => void };
+      const w = window as unknown as { dmView: 'field' | 'rgm'; dmHub: Hub; dmData: { today: string; newId: string }; dmOnSent?: (s: Sent) => Sent };
+      const view = w.dmView;
+      const hub = w.dmHub;
+      const { today, newId } = w.dmData;
+      const root = document.getElementById('rep-app') as HTMLElement;
+      const repName = (root.querySelector('.rep-who p')?.textContent ?? '').replace(/^Sending as /, '').replace(/\.$/, '');
+      const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null;
+
+      // Sample values, so the walk needs no typing. The office's OK is left for the rep to tick.
+      const fill = (form: HTMLFormElement | null, values: Record<string, string>) => {
+        if (!form) return;
+        for (const [name, value] of Object.entries(values)) {
+          const el = form.elements.namedItem(name);
+          if (el instanceof RadioNodeList) el.forEach((r) => r instanceof HTMLInputElement && (r.checked = r.value === value));
+          else if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) el.value = value;
+        }
+        const stateBox = form.querySelector<HTMLInputElement>('[data-state-input]');
+        const stateList = form.querySelector<HTMLSelectElement>('select[name=practiceState]');
+        if (stateBox && stateList) stateBox.value = stateList.selectedOptions[0]?.textContent ?? '';
+        form.dispatchEvent(new Event('change', { bubbles: true }));
+      };
+      const hfForm = $<HTMLFormElement>('rep-form');
+      const ddForm = $<HTMLFormElement>('staffing-form');
+      const prefill = () => {
+        const s = DEMO_SAMPLE[view];
+        fill(hfForm, s.healthFirst);
+        fill(ddForm, s.staffing);
+      };
+
+      // The Planned booking box, on the rep's phone only, under the office's OK on both forms.
+      const formNow = (form: HTMLFormElement, company: string) => {
+        const d = new FormData(form);
+        return { company, contact: String(d.get('contactName') ?? ''), bestWay: String(d.get('preferredContact') ?? ''), consent: d.get('permission') === 'yes' };
+      };
+      const boxes: Array<() => void> = [];
+      const addBox = (form: HTMLFormElement | null, company: string) => {
+        if (!form) return;
+        const after = form.querySelector('[data-for=permission]');
+        if (!after) return;
+        const box = document.createElement('div');
+        box.className = 'dm-plan';
+        box.dataset.dmPlan = company;
+        const tag = document.createElement('span');
+        tag.className = 'dm-planned';
+        tag.textContent = 'Planned';
+        const h = document.createElement('h3');
+        h.textContent = 'Book the intro call';
+        const line = document.createElement('p');
+        const times = document.createElement('ol');
+        box.append(tag, h, line, times);
+        after.after(box);
+        const draw = () => {
+          const b = bookingBox(formNow(form, company), repName, today);
+          line.textContent = b.line;
+          times.replaceChildren(...b.times.map((t) => Object.assign(document.createElement('li'), { textContent: t })));
+          times.hidden = b.times.length === 0;
+        };
+        form.addEventListener('input', draw);
+        form.addEventListener('change', draw);
+        boxes.push(draw);
+      };
+
+      // After a send: the Planned line on the receipt, and on Track the tag on the new row and
+      // the Planned steps on its lead screen.
+      const after = () => {
+        const st = hub.get();
+        const sent = view === 'field' ? st.field : null;
+        return sent ? bookingAfter(sent, repName, today, st.pick) : { receipt: '', tag: '', steps: [] as string[] };
+      };
+      const receiptLine = document.createElement('p');
+      receiptLine.className = 'dm-planned-line';
+      receiptLine.hidden = true;
+      $('rep-receipt-money')?.after(receiptLine);
+      const drawReceipt = () => {
+        const a = after();
+        receiptLine.textContent = a.receipt ? `Planned. ${a.receipt}` : '';
+        receiptLine.hidden = !a.receipt;
+      };
+      const drawTrack = () => {
+        const a = after();
+        const row = document.querySelector<HTMLElement>(`#rep-track-list .lead-row[data-lead-id="${newId}"]`);
+        if (row) {
+          let tag = row.querySelector<HTMLElement>('.dm-planned-line');
+          if (a.tag) {
+            if (!tag) {
+              tag = document.createElement('span');
+              tag.className = 'dm-planned-line';
+              row.append(tag);
+            }
+            if (tag.textContent !== `Planned. ${a.tag}`) tag.textContent = `Planned. ${a.tag}`;
+          } else tag?.remove();
+        }
+        const lead = $('rep-lead');
+        const steps = document.querySelector<HTMLElement>('#rep-lead-body .lead-steps');
+        const title = $('rep-lead-title')?.textContent ?? '';
+        const sent = view === 'field' ? hub.get().field : null;
+        if (lead && !lead.hidden && steps && sent && title === sent.practice && !steps.querySelector('.dm-step-planned')) {
+          for (const s of a.steps) {
+            const li = document.createElement('li');
+            li.className = 'dm-step-planned';
+            const on = document.createElement('span');
+            on.className = 'lead-step__on';
+            on.textContent = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric' }).format(new Date(`${today}T12:00:00Z`));
+            li.append(on, document.createTextNode(` Planned. ${s}.`));
+            steps.append(li);
+          }
+        }
+      };
+      if (view === 'field') {
+        addBox(hfForm, 'HealthFirst');
+        addBox(ddForm, 'Staffing');
+        // Runs inside the send, before the app draws its receipt: draw the Planned line after.
+        w.dmOnSent = (sent) => {
+          setTimeout(() => {
+            drawReceipt();
+            drawTrack();
+          }, 0);
+          return sent;
+        };
+        new MutationObserver(drawTrack).observe(root, { childList: true, subtree: true });
+      }
+
+      // Links that would leave the demo: "Send another referral" opens Send here instead.
+      document.addEventListener(
+        'click',
+        (event) => {
+          const a = (event.target as HTMLElement | null)?.closest?.('a[href]');
+          if (!a) return;
+          event.preventDefault();
+          if (a.classList.contains('rep-another')) {
+            ($('rep-receipt') as HTMLElement).hidden = true;
+            ($('rep-send') as HTMLElement).hidden = false;
+            document.querySelector<HTMLElement>('[data-pick-again]')?.click();
+          }
+        },
+        true,
+      );
+
+      const click = (id: string) => $(id)?.click();
+      const resetPhone = () => {
+        ($('rep-receipt') as HTMLElement).hidden = true;
+        document.querySelector<HTMLElement>('#rep-tabs [data-tab="send"]')?.click();
+        ($('rep-send') as HTMLElement).hidden = false;
+        document.querySelector<HTMLElement>('[data-pick-again]')?.click();
+        hfForm?.reset();
+        ddForm?.reset();
+        prefill();
+        boxes.forEach((d) => d());
+        drawReceipt();
+        if (!$('team-lead')?.hidden) click('team-lead-back');
+        if (!$('team-rep')?.hidden) click('team-back');
+        window.scrollTo({ top: 0 });
+      };
+      hub.subscribe(view, (why) => {
+        if (why === 'reset') resetPhone();
+        click('rep-refresh');
+        click('team-refresh');
+        drawReceipt();
+        drawTrack();
+      });
+      // After the app's own script has bound its listeners (all module scripts run before
+      // DOMContentLoaded), so the Send button's words follow the sample values.
+      const start = () => {
+        prefill();
+        boxes.forEach((d) => d());
+      };
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+      else start();
+    </script>
+
+    <style is:global>
+      html:has(body.ref) { scroll-padding-top: 5rem; }
+      body.ref { background: var(--bg-accent); }
+      .ref-top { background: #fff; border-bottom: 3px solid var(--hs-navy); padding: 0.85rem 1rem; }
+      .ref-logo { display: inline-flex; }
+      .ref-logo img { height: 32px; width: auto; }
+      .ref-main { width: min(100% - 1.5rem, 40rem); margin: 0 auto; padding: 1rem 0 calc(1.5rem + env(safe-area-inset-bottom)); }
+      [hidden] { display: none !important; }
+      .dm-plan { margin: 0.9rem 0 0; padding: 0.75rem 0.9rem; background: #fff; border: 1.5px dashed var(--hs-navy); border-radius: 12px; }
+      .dm-plan h3 { margin: 0.15rem 0 0.25rem; font-size: 1rem; color: var(--hs-navy); }
+      .dm-plan p { margin: 0.2rem 0; font-size: 0.95rem; }
+      .dm-plan ol { margin: 0.35rem 0 0; padding-left: 1.3rem; font-size: 0.95rem; }
+      .dm-planned { display: inline-block; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--hs-navy); border: 1.5px dashed var(--hs-navy); border-radius: 6px; padding: 0.05rem 0.4rem; }
+      .dm-planned-line { display: block; margin-top: 0.35rem; font-size: 0.9rem; font-weight: 600; color: var(--hs-navy); }
+      .lead-steps li.dm-step-planned { color: var(--hs-navy); font-weight: 600; }
+    </style>
+  </body>
+</html>

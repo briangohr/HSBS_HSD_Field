@@ -18,7 +18,8 @@ repo on 11/17/2026 because Brian wants the field build entirely separate (Brian,
 - `/j`: the sign-up QR short link, a 302 to `/join?src=qr`. It answers even with the app
   off; `/join` itself is then 404.
 - `/confirm/<token>`: kept in code, off (404) unless `REP_CONFIRM_ENABLED=true`.
-- `/demo`: the sealed leadership demo (example data, no flow, no network after load). Off
+- `/demo`: the sealed leadership demo: the real app screens on sample data in two phones
+  (`/demo/field`, `/demo/rgm`), no flow, no network after load. Off
   (404) unless `DEMO_ENABLED=true`, and never on production. Preview links only.
 - Everything except `/j` answers 404 unless `REP_APP_ENABLED=true`.
 

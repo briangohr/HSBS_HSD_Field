@@ -1,22 +1,16 @@
-// The sealed /demo page's switch, example story and state changes (SPEC_SteveDemo r4).
+// The sealed /demo page (SPEC_SteveDemo r4, rebuilt 12/5/2026 on the real app screens): its
+// switch, its Planned booking words, and the sample data run through the app's own code.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {
-  DEMO_PARTNER_KEYS,
-  QUIET_DAYS,
-  addDays,
-  bookIntro,
-  demoEnabled,
-  demoStory,
-  offeredTimes,
-  quietDays,
-  saveStatus,
-  showDay,
-  teamView,
-  tiles,
-} from './demo.mjs';
+import { addDays, bookingAfter, bookingBox, demoEnabled, firstName, offeredTimes, showDay } from './demo.mjs';
+import { DEMO_SAMPLE, FIELD_NEW_ID, NEW_KINDS, PARTNER_STATES, QUIET_ID, RGM_NEW_ID, TOKENS, jordan, morgan, team } from './demo-data.mjs';
+import { demoAnswers, demoPlans, listAnswer, stateKey, teamAnswer } from './demo-snapshots.mjs';
+import { payTerms } from './rep-pay-plan.mjs';
 
-const TODAY = '2026-12-07'; // a Monday
+const TODAY = '2026-12-05'; // a Saturday
+const REP = 'Jordan Ellis';
+const FORM = { company: 'HealthFirst', contact: 'Riley Chen', bestWay: 'Text', consent: true };
+const SENT = { ...FORM, practice: 'Birchwood Family Dental', practiceType: '' };
 
 test('the demo is on only with REP_APP_ENABLED and DEMO_ENABLED exactly true, and never on production', () => {
   assert.equal(demoEnabled({ REP_APP_ENABLED: 'true', DEMO_ENABLED: 'true' }), true);
@@ -29,109 +23,163 @@ test('the demo is on only with REP_APP_ENABLED and DEMO_ENABLED exactly true, an
   assert.equal(demoEnabled({}), false);
 });
 
-test('dates: days add across months, and show as "Dec 7"', () => {
+test('dates add across months and show as "Dec 7"', () => {
   assert.equal(addDays('2026-12-07', -8), '2026-11-29');
   assert.equal(addDays('2026-12-31', 1), '2027-01-01');
   assert.equal(showDay('2026-12-07'), 'Dec 7');
 });
 
-test('the story opens with one quiet HealthFirst referral, 8 days without an update', () => {
-  const s = demoStory(TODAY);
-  const quiet = s.referrals.filter((r) => quietDays(r, TODAY) >= QUIET_DAYS);
-  assert.equal(quiet.length, 1);
-  assert.equal(quiet[0].partnerKey, 'HealthFirst');
-  assert.equal(quietDays(quiet[0], TODAY), 8);
-});
-
-test('only partners the Field app sends to are shown: HealthFirst and Direct Dental', () => {
-  assert.deepEqual([...DEMO_PARTNER_KEYS], ['HealthFirst', 'Staffing']);
-  for (const r of demoStory(TODAY).referrals) assert.ok(DEMO_PARTNER_KEYS.includes(r.partnerKey), r.practice);
-});
-
-test('the story holds no pay amounts, phone numbers or email addresses', () => {
-  const text = JSON.stringify(demoStory(TODAY));
-  assert.doesNotMatch(text, /\$|\d{3}-\d{3}-\d{4}|@/);
-});
-
-test('a partner save changes the status, dates it today and adds one history line', () => {
-  const s = demoStory(TODAY);
-  const id = s.referrals.find((r) => quietDays(r, TODAY) >= QUIET_DAYS).id;
-  const first = saveStatus(s, id, 'Reached the customer', TODAY);
-  assert.equal(first.changed, true);
-  const r = first.state.referrals.find((x) => x.id === id);
-  assert.equal(r.status, 'Reached the customer');
-  assert.equal(r.lastUpdate, TODAY);
-  assert.equal(quietDays(r, TODAY), 0);
-  assert.deepEqual(r.history.at(-1), { date: TODAY, text: 'HealthFirst: Reached the customer' });
-  assert.equal(r.history.length, s.referrals.find((x) => x.id === id).history.length + 1);
-  // The story itself is not changed.
-  assert.notEqual(s.referrals.find((x) => x.id === id).status, 'Reached the customer');
-});
-
-test('a second Save of the same status adds no second line', () => {
-  const s = demoStory(TODAY);
-  const id = s.referrals[0].id;
-  const once = saveStatus(s, id, 'Reached the customer', TODAY).state;
-  const twice = saveStatus(once, id, 'Reached the customer', TODAY);
-  assert.equal(twice.changed, false);
-  assert.equal(twice.state, once);
-});
-
-test('tiles count sent, with the partner, signed and quiet', () => {
-  const s = demoStory(TODAY);
-  const t = tiles(s, TODAY);
-  assert.equal(t.sent, s.referrals.length);
-  assert.equal(t.quiet, 1);
-  assert.equal(t.signed, 1);
-  const after = saveStatus(s, s.referrals[0].id, 'Reached the customer', TODAY).state;
-  assert.equal(tiles(after, TODAY).quiet, 0);
-});
-
-test('My Team: totals, one quiet referral on another rep, one person with no referral yet', () => {
-  const s = demoStory(TODAY);
-  const team = teamView(s, TODAY);
-  const quiet = team.people.filter((p) => p.quiet);
-  const none = team.people.filter((p) => p.referrals === 0);
-  assert.equal(none.length, 1);
-  assert.equal(none[0].line, 'No referral yet');
-  assert.ok(quiet.some((p) => p.name !== s.rep.name && /No update in \d+ days/.test(p.line)));
-  assert.equal(team.totals.referrals, team.people.reduce((n, p) => n + p.referrals, 0));
-  assert.equal(team.totals.quiet, quiet.length);
-  // The rep's own quiet referral clears on My Team once the partner saves.
-  const after = teamView(saveStatus(s, s.referrals[0].id, 'Reached the customer', TODAY).state, TODAY);
-  assert.equal(after.people.find((p) => p.name === s.rep.name).quiet, false);
-});
-
-test('offered times are the next three weekday slots after today', () => {
+test('offered times skip weekends: two slots on the next weekday, one on the day after', () => {
+  assert.deepEqual(offeredTimes('2026-12-05'), ['Mon Dec 7, 10 AM', 'Mon Dec 7, 2 PM', 'Tue Dec 8, 9 AM']);
   assert.deepEqual(offeredTimes('2026-12-04'), ['Mon Dec 7, 10 AM', 'Mon Dec 7, 2 PM', 'Tue Dec 8, 9 AM']);
-  assert.deepEqual(offeredTimes(TODAY), ['Tue Dec 8, 10 AM', 'Tue Dec 8, 2 PM', 'Wed Dec 9, 9 AM']);
+  assert.deepEqual(offeredTimes('2026-12-07'), ['Tue Dec 8, 10 AM', 'Tue Dec 8, 2 PM', 'Wed Dec 9, 9 AM']);
+  assert.deepEqual(offeredTimes('2026-12-31'), ['Fri Jan 1, 10 AM', 'Fri Jan 1, 2 PM', 'Mon Jan 4, 9 AM']);
 });
 
-test('booking: a picked time adds the referral as Intro call booked with dated lines; Call books nothing', () => {
-  const s = demoStory(TODAY);
-  const send = s.newReferral;
-  const text = bookIntro(s, { bestWay: 'Text', consent: true, pick: 0 }, TODAY);
-  assert.equal(text.plan.invite, true);
-  const r = text.state.referrals.at(-1);
-  assert.equal(r.practice, send.practice);
-  assert.equal(r.status, 'Intro call booked');
-  assert.deepEqual(r.history.map((h) => h.text), [
-    `Sent to ${send.partnerName}`,
-    `Invite texted to ${send.contact}`,
-    `${send.contactFirst} picked ${offeredTimes(TODAY)[0]}`,
+test('first name comes from the contact, and is empty for no contact', () => {
+  assert.equal(firstName('  Riley   Chen '), 'Riley');
+  assert.equal(firstName(''), '');
+  assert.equal(firstName(undefined), '');
+});
+
+test('Planned booking box on Send: Text, Email, Call, no OK, no way picked, no name', () => {
+  const times = ['Mon Dec 7, 10 AM', 'Mon Dec 7, 2 PM', 'Tue Dec 8, 9 AM'];
+  assert.deepEqual(bookingBox(FORM, REP, TODAY), { line: 'HealthFirst texts Riley three times to pick from:', times });
+  assert.deepEqual(bookingBox({ ...FORM, bestWay: 'Email' }, REP, TODAY), { line: 'HealthFirst emails Riley three times to pick from:', times });
+  assert.deepEqual(bookingBox({ ...FORM, company: 'Staffing' }, REP, TODAY), { line: 'Direct Dental texts Riley three times to pick from:', times });
+  assert.deepEqual(bookingBox({ ...FORM, bestWay: 'Call' }, REP, TODAY), { line: 'HealthFirst will call the office. No invite goes out.', times: [] });
+  assert.deepEqual(bookingBox({ ...FORM, consent: false }, REP, TODAY), {
+    line: "With the office's OK, HealthFirst offers three times for a short intro call.",
+    times: [],
+  });
+  assert.deepEqual(bookingBox({ ...FORM, bestWay: '' }, REP, TODAY), {
+    line: 'Pick how to reach them. Text or Email sends three times to pick from.',
+    times: [],
+  });
+  assert.deepEqual(bookingBox({ ...FORM, contact: '' }, REP, TODAY), { line: "Add the customer's first name.", times: [] });
+});
+
+test('Planned words after a send: receipt, Track tag and lead steps, before and after the pick', () => {
+  assert.deepEqual(bookingAfter(SENT, REP, TODAY), {
+    receipt: 'HealthFirst texts Riley three times to pick from.',
+    tag: 'Invite texted, waiting for Riley',
+    steps: ['Invite texted to Riley Chen'],
+  });
+  assert.deepEqual(bookingAfter(SENT, REP, TODAY, 0), {
+    receipt: 'HealthFirst texts Riley three times to pick from.',
+    tag: 'Intro call booked: Mon Dec 7, 10 AM',
+    steps: ['Invite texted to Riley Chen', 'Riley picked Mon Dec 7, 10 AM. Intro call booked'],
+  });
+  assert.deepEqual(bookingAfter({ ...SENT, bestWay: 'Email' }, REP, TODAY, 2).steps, [
+    'Invite emailed to Riley Chen',
+    'Riley picked Tue Dec 8, 9 AM. Intro call booked',
   ]);
-  const email = bookIntro(s, { bestWay: 'Email', consent: true, pick: 2 }, TODAY);
-  assert.equal(email.state.referrals.at(-1).history[1].text, `Invite emailed to ${send.contact}`);
-  const call = bookIntro(s, { bestWay: 'Call', consent: true, pick: 0 }, TODAY);
-  assert.equal(call.plan.invite, false);
-  assert.equal(call.state.referrals.at(-1).status, 'Sent to partner');
-  assert.deepEqual(call.state.referrals.at(-1).history.map((h) => h.text), [`Sent to ${send.partnerName}`, `${send.partnerName} will call the office`]);
+  assert.equal(bookingAfter(SENT, REP, TODAY, 7).tag, 'Invite texted, waiting for Riley');
+  const none = { receipt: '', tag: '', steps: [] };
+  assert.deepEqual(bookingAfter({ ...SENT, bestWay: 'Call' }, REP, TODAY, 0), none);
+  assert.deepEqual(bookingAfter({ ...SENT, consent: false }, REP, TODAY, 0), none);
 });
 
-test('booking without consent sends nothing and adds nothing', () => {
-  const s = demoStory(TODAY);
-  const r = bookIntro(s, { bestWay: 'Text', consent: false, pick: 0 }, TODAY);
-  assert.equal(r.plan.invite, false);
-  assert.equal(r.plan.reason, 'no-consent');
-  assert.equal(r.state, s);
+test('Jordan opens with the design sheet money: $400 earned, $300 waiting, $100 paid', () => {
+  const a = listAnswer(jordan(TODAY, '', 'none'), TODAY);
+  assert.deepEqual(a.counts, { sent: 4, inProgress: 3, signed: 1, closed: 0, parked: 0 });
+  assert.equal(a.money.summary.earned, 400);
+  assert.equal(a.money.summary.waiting, 300);
+  assert.equal(a.money.summary.paid, 100);
+  assert.equal(a.money.summary.upTo, 100);
+  assert.equal(a.terms, payTerms(true, demoPlans().plan, demoPlans().staffing));
+  assert.match(a.terms, /\S/);
+});
+
+test('the quiet HealthFirst referral reads Sent, then nothing, flagged No update in 8 days', () => {
+  const a = listAnswer(jordan(TODAY, '', 'none'), TODAY);
+  const lead = a.leads.find((l) => l.id === QUIET_ID);
+  assert.equal(lead.office, 'Cedar Point Smiles');
+  assert.equal(lead.chip, 'Sent to HealthFirst');
+  assert.equal(lead.stale, 'No update in 8 days.');
+  assert.deepEqual(lead.steps, [{ on: 'Nov 27', label: 'Sent to HealthFirst' }]);
+});
+
+test('every lead history opens with Sent and runs in date order, with no intro email line', () => {
+  for (const p of PARTNER_STATES) {
+    for (const k of NEW_KINDS) {
+      for (const lead of listAnswer(jordan(TODAY, p, k), TODAY).leads) {
+        assert.match(lead.steps[0].label, /^Sent to /, `${p}|${k} ${lead.office}`);
+        assert.ok(!lead.steps.some((s) => /intro email/i.test(s.label)), `${p}|${k} ${lead.office}`);
+      }
+    }
+  }
+  const raw = jordan(TODAY, 'Reached', 'none').referrals;
+  for (const r of /** @type {any[]} */ (raw)) {
+    const dates = (r.history ?? []).map((h) => h.date ?? h.on ?? '');
+    assert.deepEqual(dates, [...dates].sort(), `${r.practice ?? r.id}`);
+  }
+});
+
+test('HealthFirst saves Reached: the lead moves, $100 is earned today, and the stale flag goes', () => {
+  const a = listAnswer(jordan(TODAY, 'Reached', 'none'), TODAY);
+  const lead = a.leads.find((l) => l.id === QUIET_ID);
+  assert.equal(lead.stale, '');
+  assert.deepEqual(lead.steps, [
+    { on: 'Nov 27', label: 'Sent to HealthFirst' },
+    { on: 'Dec 5', label: 'HealthFirst talked with the doctor' },
+  ]);
+  assert.equal(a.money.summary.earned, 500);
+  assert.equal(a.money.summary.waiting, 400);
+  assert.equal(a.money.summary.paid, 100);
+});
+
+test('Not reached yet keeps the money and clears the stale flag', () => {
+  const a = listAnswer(jordan(TODAY, 'Trying to reach', 'none'), TODAY);
+  const lead = a.leads.find((l) => l.id === QUIET_ID);
+  assert.equal(lead.stale, '');
+  assert.equal(lead.steps.at(-1).label, 'HealthFirst is reaching out');
+  assert.equal(a.money.summary.earned, 400);
+});
+
+test('a new referral shows under the typed names and adds to the count, never to earned money', () => {
+  for (const k of ['hf', 'private', 'group']) {
+    const a = listAnswer(jordan(TODAY, '', k), TODAY);
+    assert.equal(a.counts.sent, 5, k);
+    assert.equal(a.money.summary.earned, 400, k);
+    const lead = a.leads.find((l) => l.id === FIELD_NEW_ID);
+    assert.equal(lead.office, TOKENS.field.practice, k);
+    assert.equal(lead.contact, TOKENS.field.contact, k);
+  }
+  const m = listAnswer(morgan(TODAY, 'hf'), TODAY);
+  assert.equal(m.leads.find((l) => l.id === RGM_NEW_ID).office, TOKENS.rgm.practice);
+});
+
+test("Morgan's team: 7 referrals, 3 signed, $600 earned, $200 paid; Morgan's own $150", () => {
+  const t = teamAnswer(team(TODAY, '', 'none'), TODAY);
+  assert.deepEqual(t.tiles, { referrals: 7, signed: 3, earned: '$600', paid: '$200' });
+  const text = JSON.stringify(t);
+  assert.match(text, /You've earned \$150/);
+  assert.match(text, /Paid \$50\. Awaiting payment \$100\./);
+  const drew = t.team.find((m) => m.name === 'Drew Coleman');
+  assert.match(JSON.stringify(drew), /No referral yet/);
+  assert.equal(t.notSignedUp.length, 2);
+});
+
+test("the partner's save and Jordan's send reach Morgan's team", () => {
+  assert.equal(teamAnswer(team(TODAY, 'Reached', 'none'), TODAY).tiles.earned, '$700');
+  assert.equal(teamAnswer(team(TODAY, '', 'hf'), TODAY).tiles.referrals, 8);
+});
+
+test('one answer per demo state, for both phones', () => {
+  const field = demoAnswers('field', TODAY);
+  assert.equal(Object.keys(field.lists).length, PARTNER_STATES.length * NEW_KINDS.length);
+  assert.ok(field.lists[stateKey('Reached', 'hf')]);
+  assert.deepEqual(field.teams, {});
+  const rgm = demoAnswers('rgm', TODAY);
+  assert.deepEqual(Object.keys(rgm.lists), [...NEW_KINDS]);
+  assert.equal(Object.keys(rgm.teams).length, PARTNER_STATES.length * NEW_KINDS.length);
+  assert.equal(stateKey('', 'none'), 'none|none');
+});
+
+test('sample people only: 555 phones, .invalid emails, no real partner or rep address', () => {
+  const text = JSON.stringify([DEMO_SAMPLE, jordan(TODAY, 'Reached', 'hf'), morgan(TODAY, 'group'), team(TODAY, 'Reached', 'hf')]);
+  for (const phone of text.match(/\d{3}-\d{3}-\d{4}/g) ?? []) assert.match(phone, /^555-/, phone);
+  for (const email of text.match(/[\w.+-]+@[\w.-]+/g) ?? []) assert.match(email, /\.invalid$/, email);
+  assert.doesNotMatch(text, /henryschein\.com|healthfirst\.com|directdental/i);
 });
