@@ -10,7 +10,7 @@
 // URL or a lead. Contract: docs/field-flow-contract.md, "HSBS 7F".
 
 import { dealValueOf, isDate, isLeadId, isPartnerKey } from './partner-form.mjs';
-import { oneLine } from './one-line.mjs';
+import { oneLine } from '@hsbs/shared/one-line';
 import { repAppEnabled } from './register-flow.mjs';
 
 export const LEADS_TIMEOUT_MS = 20_000;

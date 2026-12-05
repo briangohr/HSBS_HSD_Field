@@ -2,7 +2,7 @@
 // the page script, the save route and node --test all use the same checks. It holds no
 // key, no flow URL and no lead data. Contract: docs/field-flow-contract.md, "HSBS 7F".
 
-import { oneLine } from './one-line.mjs';
+import { oneLine } from '@hsbs/shared/one-line';
 import { PARK_CHOICES, PARK_CODES, RETIRED_CHOICE_CODES, STAND_CHOICES, displayStatus } from './partner-status-words.mjs';
 
 /** A Partner Links Link Key: 40 hex characters. Anything else is 404 before any flow call. */

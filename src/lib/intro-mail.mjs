@@ -6,7 +6,7 @@
 // Left out on purpose: 3F adds "Needs: ..." for one partner when the note names two older
 // labels. That partner has no Routing row today. Add it back with the partner, if it is routed.
 
-import { oneLine } from './one-line.mjs';
+import { oneLine } from '@hsbs/shared/one-line';
 
 const LOGO = 'https://hsbs-hsd-field.vercel.app/logos/hsbs-email-logo.png';
 
