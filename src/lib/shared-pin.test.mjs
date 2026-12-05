@@ -11,9 +11,9 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-const VERSION = '0.1.0';
+const VERSION = '0.3.0';
 const TARBALL = `vendor/hsbs-shared-${VERSION}.tgz`;
-const SHA256 = '67561037943ef304a908decc9f0d290f34173b14790540aaf4e20b2ca113d32a';
+const SHA256 = 'f40d3e1ff5ba474fce55142a6a971575cae803dc1945ddf469b2b95eb6171473';
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 

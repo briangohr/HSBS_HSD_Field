@@ -14,7 +14,7 @@
   },
   "dependencies": {
     "@astrojs/vercel": "^11.0.11",
-    "@hsbs/shared": "file:vendor/hsbs-shared-0.1.0.tgz",
+    "@hsbs/shared": "file:vendor/hsbs-shared-0.3.0.tgz",
     "astro": "^7.3.5"
   },
   "devDependencies": {
