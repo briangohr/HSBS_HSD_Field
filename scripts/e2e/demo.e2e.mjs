@@ -208,8 +208,11 @@ await check('planned booking: Text invite, the customer picks a time, Track show
   await page.locator('.dm-pick').first().click();
   const row = page.locator('#dm-track-list .dm-row', { hasText: 'Birchwood Family Dental' });
   assert.match(await row.innerText(), /Intro call booked/);
+  assert.match(await row.innerText(), /PLANNED/);
+  assert.equal(await page.locator('#dm-track-list .dm-planned').count(), 1);
   await shot('8-booked');
   await row.click();
+  assert.match(await screenText(), /PLANNED/);
   assert.match(await page.locator('#dm-history').innerText(), /Riley picked [A-Z][a-z]{2} [A-Z][a-z]{2} \d+, 10 AM[\s\S]*Invite texted to Riley Chen/);
   await noDashOrArrow();
 });
@@ -234,12 +237,14 @@ await check('planned booking: Email invite has a subject; Call sends no invite; 
   await page.getByRole('button', { name: 'Send to HealthFirst' }).click();
   const row = page.locator('#dm-track-list .dm-row', { hasText: 'Birchwood Family Dental' });
   assert.doesNotMatch(await row.innerText(), /Intro call booked/);
+  assert.match(await row.innerText(), /PLANNED/);
 });
 
 await check('Reset returns to the start', async () => {
   await page.getByRole('button', { name: 'Reset' }).click();
   assert.equal(await page.locator('#dm-track-list .dm-flag').count(), 1);
   assert.equal(await page.locator('#dm-track-list .dm-row', { hasText: 'Birchwood Family Dental' }).count(), 0);
+  assert.equal(await page.locator('#dm-track-list .dm-planned').count(), 0);
 });
 
 await check('no sideways scroll at 375px', async () => {

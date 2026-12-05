@@ -112,8 +112,10 @@ Astro.response.headers.set('Content-Security-Policy', "connect-src 'none'; form-
             const booked = r.status === 'Intro call booked' ? '<span class="dm-pill">Intro call booked</span>' : '';
             const status = booked || `<span class="dm-status">${esc(r.status)}</span>`;
             const hi = ui.highlight === r.id ? ' dm-row--hi' : '';
+            // The referral sent from the planned Send screen carries the Planned label too.
+            const tag = r.id === 'r-new' ? planned.replace('<p ', '<span ').replace('</p>', '</span>') : '';
             return `<li><button type="button" class="dm-row${hi}" data-action="open" data-id="${esc(r.id)}">
-              <strong>${esc(r.practice)}</strong><span class="dm-sub">${esc(name(r.partnerKey))}</span>${status}${flag}</button></li>`;
+              <strong>${esc(r.practice)}</strong><span class="dm-sub">${esc(name(r.partnerKey))}</span>${status}${flag}${tag}</button></li>`;
           })
           .join('');
         return `<h1 class="dm-h1">Track my referrals</h1>
@@ -136,6 +138,7 @@ Astro.response.headers.set('Content-Security-Policy', "connect-src 'none'; form-
           .join('');
         const open = !/Closed/.test(r.status);
         return `<button type="button" class="dm-back" data-action="tab" data-tab="track">Back to Track</button>
+          ${r.id === 'r-new' ? planned : ''}
           <h1 class="dm-h1">${esc(r.practice)}</h1>
           <p class="dm-sub">${esc(name(r.partnerKey))}. Contact: ${esc(r.contact)}</p>
           <p class="dm-now">Now: <strong>${esc(r.status)}</strong></p>
