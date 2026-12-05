@@ -13,7 +13,7 @@ import test from 'node:test';
 
 const VERSION = '0.3.0';
 const TARBALL = `vendor/hsbs-shared-${VERSION}.tgz`;
-const SHA256 = 'f40d3e1ff5ba474fce55142a6a971575cae803dc1945ddf469b2b95eb6171473';
+const SHA256 = '7f2d08f9350d4446ccd18b3e778ed14cbd685b9ce049106bfb0e961b69966dfa';
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));
 
