@@ -1,0 +1,358 @@
+---
+// The sealed leadership demo (SPEC_SteveDemo r4, rebuilt 12/5/2026 for Brian: "one screen,
+// the Field on the left and the RGM on the right", in the HSBS house style). The two phones
+// are the real field app (src/pages/demo/[view].astro) on sample people and sample dollars.
+// The middle column plays HealthFirst and the customer, and keeps the demo's state in this
+// page (window.dmHub), so a partner save shows on both phones. Pieces marked Planned are not
+// in the app yet. Nothing leaves the page: connect-src 'none' and form-action 'none', and the
+// browser test fails on any request after the first load. Off (404) unless REP_APP_ENABLED
+// and DEMO_ENABLED are both exactly true, and never on production (src/lib/demo.mjs).
+// Look: HSBS-DESIGN.md 2.0.0-rc2 (Dropbox /HSBS-Design), values copied from its package.
+import { secretUrlNotFound } from '../../lib/http';
+import { addDays, demoEnabled, showDay } from '../../lib/demo.mjs';
+import { STAND_CHOICES } from '../../lib/partner-status-words.mjs';
+import { todayInNewYork } from '../../lib/track.mjs';
+
+export const prerender = false;
+
+if (!demoEnabled(process.env)) {
+  return secretUrlNotFound();
+}
+
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+Astro.response.headers.set('Referrer-Policy', 'no-referrer');
+Astro.response.headers.set('X-Frame-Options', 'SAMEORIGIN');
+Astro.response.headers.set('Content-Security-Policy', "connect-src 'none'; form-action 'none'; frame-ancestors 'self'");
+
+const today = todayInNewYork();
+// The two qualify choices the quiet lead can take on HealthFirst's update page, in its own
+// words (partner-status-words.mjs), and the status 7F stores for each.
+const STORED: Record<string, string> = { qualified: 'Reached', trying: 'Trying to reach' };
+const choices = STAND_CHOICES.filter((c) => c.code in STORED).map((c) => ({ ...c, stored: STORED[c.code] }));
+const others = STAND_CHOICES.filter((c) => !(c.code in STORED) && c.code !== 'nochange').map((c) => c.label.replace(/ \(Closed (won|lost)\)$/, '').replace(/:.*$/, ''));
+const quietSent = showDay(addDays(today, -8));
+const icon = {
+  signpost: '<path d="M12 13v8"/><path d="M12 3v3"/><path d="M2.354 10.354a1.207 1.207 0 0 1 0-1.708l2.06-2.06A2 2 0 0 1 5.828 6h12.344a2 2 0 0 1 1.414.586l2.06 2.06a1.207 1.207 0 0 1 0 1.708l-2.06 2.06a2 2 0 0 1-1.414.586H5.828a2 2 0 0 1-1.414-.586z"/>',
+  handshake: '<path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-.88.88a1 1 0 1 1-3-3l2.81-2.81a5.79 5.79 0 0 1 7.06-.87l.47.28a2 2 0 0 0 1.42.25L21 4"/><path d="m21 3 1 11h-2"/><path d="M3 3 2 14l6.5 6.5a1 1 0 1 0 3-3"/><path d="M3 4h8"/>',
+  mail: '<path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/><rect x="2" y="4" width="20" height="16" rx="2"/>',
+};
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>HSBS field app demo</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="/fonts/jost-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/jost-latin-500-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/jost-latin-600-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/jost-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin />
+    <script is:inline>
+      // The demo's state, held here so both phones and the middle column read one story.
+      // Each phone subscribes and refreshes its own screens; nothing is stored anywhere.
+      window.dmHub = (() => {
+        const fresh = () => ({ partner: '', field: null, rgm: null, pick: -1 });
+        let state = fresh();
+        const phones = new Map();
+        const pages = new Set();
+        const tell = (from, why) => {
+          for (const [id, fn] of phones) {
+            if (id === from) continue;
+            try {
+              fn(why);
+            } catch (err) {
+              console.error(err);
+            }
+          }
+          for (const fn of pages) fn(why);
+        };
+        return {
+          get: () => state,
+          subscribe(id, fn) {
+            phones.set(id, fn);
+          },
+          listen(fn) {
+            pages.add(fn);
+          },
+          save(status) {
+            if (state.partner === status) return false;
+            state = { ...state, partner: status };
+            tell('', 'save');
+            return true;
+          },
+          sent(view, sent) {
+            state = view === 'field' ? { ...state, field: sent, pick: -1 } : { ...state, rgm: sent };
+            tell(view, 'sent');
+          },
+          pick(i) {
+            state = { ...state, pick: i };
+            tell('', 'pick');
+          },
+          reset() {
+            state = fresh();
+            tell('', 'reset');
+          },
+        };
+      })();
+    </script>
+  </head>
+  <body class="dm hs-accent-navy" data-today={today}>
+    <div class="dm-brand" aria-hidden="true"></div>
+    <header class="dm-mast">
+      <img class="dm-lockup" src="/logos/HSBS_horizontal_color.svg" alt="Henry Schein Business Solutions" />
+      <div class="dm-tag">
+        <p class="dm-eyebrow">Field app · Live demo</p>
+        <p class="dm-for">Sample people and sample dollars. Nothing leaves this page.</p>
+      </div>
+    </header>
+
+    <section class="dm-hero">
+      <h1>The rep and the RGM see every partner update and every dollar without asking.</h1>
+      <div class="dm-rule"></div>
+      <p>
+        These are the field app's real screens, running on sample data with no flow, list or email behind them. The middle column plays HealthFirst and the
+        customer. Pay shown: HealthFirst $100 when reached and qualified. Direct Dental $100 private, $200 group. $50 to the RGM on a sign. Anything marked
+        Planned is not in the app yet.
+      </p>
+    </section>
+
+    <main class="dm-grid">
+      <section class="dm-col" aria-labelledby="dm-field-h">
+        <p class="dm-eyebrow">Field rep view</p>
+        <h2 class="dm-h2" id="dm-field-h">Jordan Ellis, FSC</h2>
+        <p class="dm-sub">Send, Track and My Earnings.</p>
+        <div class="dm-phone">
+          <iframe src="/demo/field" title="Field rep view: Jordan Ellis, FSC" id="dm-frame-field"></iframe>
+        </div>
+      </section>
+
+      <section class="dm-col dm-mid" aria-labelledby="dm-mid-h">
+        <p class="dm-eyebrow">Partner and customer</p>
+        <h2 class="dm-h2" id="dm-mid-h">HealthFirst and the customer</h2>
+        <p class="dm-sub">What happens outside the app, played here.</p>
+
+        <section class="dm-card" aria-labelledby="dm-steps-h">
+          <div class="dm-card-head">
+            <span class="dm-tile"><svg class="dm-ico" viewBox="0 0 24 24" aria-hidden="true" set:html={icon.signpost} /></span>
+            <h3 id="dm-steps-h">Walk it in this order</h3>
+          </div>
+          <ol class="dm-steps">
+            <li>Left phone, Track. Cedar Point Smiles has had no update in 8 days.</li>
+            <li>Tap Cedar Point Smiles. Where it stands, and what happens next.</li>
+            <li>Below, HealthFirst picks Reached the customer and saves.</li>
+            <li>Left phone. The new step and the $100 show up on their own. Open My Earnings.</li>
+            <li>Right phone, Team. Jordan's numbers moved too. Drew Coleman has no referral yet.</li>
+            <li>Left phone, Send. Pick HealthFirst, tick the office's OK, see Book the intro call, send.</li>
+            <li>Below, see the text Riley gets and pick a time.</li>
+            <li>Left phone, Track. The new referral shows the booked call.</li>
+          </ol>
+          <button type="button" class="dm-btn dm-btn--quiet" id="dm-reset">Reset the demo</button>
+        </section>
+
+        <section class="dm-card" id="dm-partner" aria-labelledby="dm-partner-h">
+          <div class="dm-card-head">
+            <span class="dm-tile"><svg class="dm-ico" viewBox="0 0 24 24" aria-hidden="true" set:html={icon.handshake} /></span>
+            <h3 id="dm-partner-h">HealthFirst updates the lead</h3>
+          </div>
+          <p class="dm-text">On HealthFirst's update page: <b>Cedar Point Smiles</b>, sent by Jordan Ellis on {quietSent}. Contact: Jamie Fox.</p>
+          <fieldset class="dm-choices">
+            <legend>Where does it stand?</legend>
+            {
+              choices.map((c) => (
+                <label class="dm-choice">
+                  <input type="radio" name="dm-stand" value={c.stored} />
+                  <span>
+                    <b>{c.label}</b>
+                    <small>{c.hint}</small>
+                  </span>
+                </label>
+              ))
+            }
+          </fieldset>
+          <p class="dm-note">The page also offers {others.slice(0, -1).join(', ')} and {others.at(-1)}.</p>
+          <button type="button" class="dm-btn" id="dm-save">Save</button>
+          <p class="dm-status" id="dm-save-note" role="status" aria-live="polite"></p>
+        </section>
+
+        <section class="dm-card dm-card--planned" id="dm-invite" aria-labelledby="dm-invite-h">
+          <div class="dm-card-head">
+            <span class="dm-tile"><svg class="dm-ico" viewBox="0 0 24 24" aria-hidden="true" set:html={icon.mail} /></span>
+            <h3 id="dm-invite-h">What the customer gets</h3>
+            <span class="dm-planned">Planned</span>
+          </div>
+          <p class="dm-text" id="dm-invite-how">Send a referral from the left phone with Text or Email as the best way to reach them. The invite shows here.</p>
+          <pre class="dm-msg" id="dm-invite-msg" hidden></pre>
+          <div class="dm-picks" id="dm-picks" hidden></div>
+          <p class="dm-status" id="dm-pick-note" role="status" aria-live="polite"></p>
+        </section>
+      </section>
+
+      <section class="dm-col" aria-labelledby="dm-rgm-h">
+        <p class="dm-eyebrow">RGM view</p>
+        <h2 class="dm-h2" id="dm-rgm-h">Morgan Reyes, RGM</h2>
+        <p class="dm-sub">Send, Track, Earnings and Team.</p>
+        <div class="dm-phone">
+          <iframe src="/demo/rgm" title="RGM view: Morgan Reyes, RGM" id="dm-frame-rgm"></iframe>
+        </div>
+      </section>
+    </main>
+
+    <footer class="dm-foot">
+      <p>
+        Sample people and practices, not real customers. The phones run the HSBS field app's own screens and code (GitHub briangohr/HSBS_HSD_Field) on sample
+        data. Nothing here reads or writes a flow, a list or a mailbox.
+      </p>
+      <p class="dm-rev">HSBS FIELD APP DEMO · REV 12/2026</p>
+    </footer>
+    <noscript><p class="dm-text">This demo needs JavaScript.</p></noscript>
+
+    <script>
+      import { bookingAfter, introFor } from '../../lib/demo.mjs';
+
+      type Sent = { company: string; practiceType?: string; practice: string; contact: string; bestWay: string; consent: boolean };
+      type State = { partner: string; field: Sent | null; rgm: Sent | null; pick: number };
+      type Hub = { get: () => State; listen: (fn: (why: string) => void) => void; save: (s: string) => boolean; pick: (i: number) => void; reset: () => void };
+      const hub = (window as unknown as { dmHub: Hub }).dmHub;
+      const today = document.body.dataset.today ?? '';
+      const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+      const REP = 'Jordan Ellis';
+
+      // HealthFirst's save. A Save that repeats what is saved changes nothing.
+      const note = $('dm-save-note');
+      $('dm-save').addEventListener('click', () => {
+        const picked = document.querySelector<HTMLInputElement>('input[name=dm-stand]:checked');
+        if (!picked) {
+          note.textContent = 'Pick where it stands first.';
+          return;
+        }
+        note.textContent = hub.save(picked.value) ? 'Saved. Jordan and Morgan see it now.' : 'No change to save.';
+      });
+
+      // The customer's side of the Planned booking.
+      const how = $('dm-invite-how');
+      const msg = $<HTMLPreElement>('dm-invite-msg');
+      const picks = $('dm-picks');
+      const pickNote = $('dm-pick-note');
+      const drawInvite = () => {
+        const st = hub.get();
+        const sent = st.field;
+        picks.replaceChildren();
+        pickNote.textContent = '';
+        if (!sent) {
+          how.textContent = 'Send a referral from the left phone with Text or Email as the best way to reach them. The invite shows here.';
+          msg.hidden = true;
+          picks.hidden = true;
+          return;
+        }
+        const plan = introFor(sent, REP, today);
+        if (!plan.invite) {
+          how.textContent = plan.reason === 'call' ? plan.line : "No invite goes out without the office's OK.";
+          msg.hidden = true;
+          picks.hidden = true;
+          return;
+        }
+        const first = sent.contact.trim().split(/\s+/)[0];
+        how.textContent = plan.channel === 'Text' ? `A text to ${sent.contact}, from HealthFirst:` : `An email to ${sent.contact}. Subject: ${plan.email.subject}`;
+        msg.textContent = plan.channel === 'Text' ? plan.text : plan.email.body;
+        msg.hidden = false;
+        picks.hidden = false;
+        plan.times.forEach((t, i) => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'dm-btn dm-btn--pick';
+          b.textContent = `${first} picks ${i + 1}: ${t}`;
+          b.setAttribute('aria-pressed', String(st.pick === i));
+          b.addEventListener('click', () => hub.pick(i));
+          picks.append(b);
+        });
+        const after = bookingAfter(sent, REP, today, st.pick);
+        if (st.pick >= 0) pickNote.textContent = `${after.tag}. Jordan's Track shows it.`;
+      };
+
+      $('dm-reset').addEventListener('click', () => {
+        document.querySelectorAll<HTMLInputElement>('input[name=dm-stand]').forEach((r) => (r.checked = false));
+        note.textContent = '';
+        hub.reset();
+      });
+      hub.listen(drawInvite);
+      drawInvite();
+    </script>
+
+    <style is:inline>
+      @font-face { font-family: 'Jost'; font-style: normal; font-weight: 400; font-display: swap; src: url('/fonts/jost-latin-400-normal.woff2') format('woff2'); }
+      @font-face { font-family: 'Jost'; font-style: normal; font-weight: 500; font-display: swap; src: url('/fonts/jost-latin-500-normal.woff2') format('woff2'); }
+      @font-face { font-family: 'Jost'; font-style: normal; font-weight: 600; font-display: swap; src: url('/fonts/jost-latin-600-normal.woff2') format('woff2'); }
+      @font-face { font-family: 'Jost'; font-style: normal; font-weight: 700; font-display: swap; src: url('/fonts/jost-latin-700-normal.woff2') format('woff2'); }
+      /* HSBS-DESIGN.md 2.0.0-rc2 values (package tokens.css). White ground, navy leads, red
+         only in the brand bar and the hero edge, flat: borders and tints, no shadows. */
+      :root {
+        --hs-navy: #002f6d; --hs-red: #ed1c24; --ink: #0a0f1a; --ink-2: #3d4860; --muted: #59626f; --line: #d5dce6;
+        --navy-tint: #e9eef6; --navy-line: #9fb0cc; --accent: var(--hs-navy); --accent-tint: var(--navy-tint);
+        --font-sans: 'Jost', 'Century Gothic', 'Futura', 'Avenir Next', sans-serif;
+      }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; background: #fff; }
+      body.dm { font-family: var(--font-sans); color: var(--ink); font-size: 16px; line-height: 1.45; padding: 0 0 2rem; }
+      [hidden] { display: none !important; }
+      .dm-brand { display: flex; height: 4px; }
+      .dm-brand::before { content: ''; width: max(10%, 60px); background: var(--hs-red); }
+      .dm-brand::after { content: ''; flex: 1; background: var(--hs-navy); }
+      .dm-mast, .dm-hero, .dm-grid, .dm-foot { width: min(100% - 2rem, 1280px); margin-left: auto; margin-right: auto; }
+      .dm-mast { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1.1rem 0 1rem; }
+      .dm-lockup { display: block; height: 44px; width: auto; }
+      .dm-tag { text-align: right; }
+      .dm-eyebrow { margin: 0; color: var(--accent); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; }
+      .dm-for { margin: 0.2rem 0 0; color: var(--ink-2); font-size: 0.85rem; }
+      .dm-hero { padding: 0.4rem 0 0.2rem; }
+      .dm-hero h1 { margin: 0; max-width: 52rem; font-size: clamp(1.6rem, 3vw, 2.4rem); line-height: 1.08; letter-spacing: -0.02em; font-weight: 700; color: var(--hs-navy); text-wrap: balance; }
+      .dm-rule { width: 44px; height: 3px; background: var(--hs-navy); margin: 0.8rem 0 0.7rem; }
+      .dm-hero p { margin: 0; max-width: 62rem; color: var(--ink-2); font-size: 0.98rem; }
+      .dm-grid { display: grid; gap: 1.5rem; margin-top: 1.5rem; grid-template-columns: 1fr; }
+      @media (min-width: 1180px) { .dm-grid { grid-template-columns: 392px minmax(300px, 1fr) 392px; } }
+      .dm-col { min-width: 0; }
+      .dm-h2 { margin: 0.15rem 0 0; font-size: 1.3rem; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; color: var(--hs-navy); padding-bottom: 0.35rem; border-bottom: 2px solid var(--hs-navy); }
+      .dm-sub { margin: 0.4rem 0 0.8rem; color: var(--ink-2); font-size: 0.92rem; }
+      .dm-phone { width: 100%; max-width: 392px; border: 1px solid var(--line); border-radius: 22px; padding: 8px; background: #fff; }
+      .dm-phone iframe { display: block; width: 100%; height: min(800px, calc(100vh - 2rem)); min-height: 600px; border: 1px solid var(--line); border-radius: 14px; background: #f5f7fa; }
+      .dm-card { background: #fff; border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 3px 3px 8px 8px; padding: 0.8rem 1rem 1rem; margin-bottom: 1rem; }
+      .dm-card--planned { border-style: dashed; border-top-style: solid; }
+      .dm-card-head { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.5rem; }
+      .dm-card-head h3 { margin: 0; flex: 1; font-size: 1.05rem; font-weight: 700; color: var(--hs-navy); }
+      .dm-tile { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 7px; background: var(--accent-tint); color: var(--accent); }
+      .dm-ico { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+      .dm-text { margin: 0.3rem 0; color: var(--ink-2); font-size: 0.95rem; }
+      .dm-text b { color: var(--ink); font-weight: 600; }
+      .dm-steps { margin: 0.2rem 0 0.8rem; padding: 0; list-style: none; counter-reset: step; }
+      .dm-steps li { counter-increment: step; position: relative; padding: 0 0 0.45rem 2rem; font-size: 0.93rem; line-height: 1.35; }
+      .dm-steps li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: 0.78rem; font-weight: 700; line-height: 1.4rem; text-align: center; }
+      .dm-choices { border: 0; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+      .dm-choices legend { padding: 0; margin-bottom: 0.4rem; font-weight: 700; color: var(--ink); }
+      .dm-choice { display: flex; gap: 0.6rem; align-items: flex-start; border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.7rem; cursor: pointer; min-height: 44px; }
+      .dm-choice input { width: 1.2rem; height: 1.2rem; margin: 0.15rem 0 0; flex: none; accent-color: var(--hs-navy); }
+      .dm-choice b { display: block; font-weight: 600; color: var(--ink); }
+      .dm-choice small { display: block; color: var(--muted); font-size: 0.84rem; line-height: 1.3; }
+      .dm-note { margin: 0.5rem 0 0; color: var(--muted); font-size: 0.84rem; }
+      .dm-btn { display: inline-block; margin-top: 0.8rem; min-height: 44px; padding: 0.55rem 1.2rem; border: 2px solid var(--hs-navy); border-radius: 8px; background: var(--hs-navy); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+      .dm-btn--quiet { background: #fff; color: var(--hs-navy); margin-top: 0.2rem; }
+      .dm-btn--pick { display: block; width: 100%; text-align: left; background: #fff; color: var(--hs-navy); margin-top: 0.5rem; }
+      .dm-btn--pick[aria-pressed='true'] { background: var(--hs-navy); color: #fff; }
+      .dm-btn:focus-visible, .dm-choice:focus-within { outline: 3px solid var(--hs-navy); outline-offset: 2px; }
+      .dm-status { margin: 0.5rem 0 0; font-weight: 600; color: var(--hs-navy); min-height: 1.2em; }
+      .dm-planned { flex: none; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--hs-navy); border: 1.5px dashed var(--hs-navy); border-radius: 6px; padding: 0.05rem 0.4rem; }
+      .dm-msg { margin: 0.5rem 0 0; padding: 0.7rem 0.8rem; background: var(--navy-tint); border-radius: 8px; font-family: var(--font-sans); font-size: 0.92rem; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
+      .dm-foot { display: flex; justify-content: space-between; align-items: flex-start; gap: 2rem; margin-top: 1.5rem; padding-top: 0.8rem; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.8rem; }
+      .dm-foot p { margin: 0; }
+      .dm-rev { white-space: nowrap; letter-spacing: 0.06em; }
+      @media (max-width: 640px) {
+        .dm-mast { flex-direction: column; align-items: flex-start; }
+        .dm-tag { text-align: left; }
+        .dm-foot { flex-direction: column; gap: 0.5rem; }
+        .dm-phone iframe { height: 760px; }
+      }
+    </style>
+  </body>
+</html>

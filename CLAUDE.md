@@ -18,6 +18,9 @@ repo on 11/17/2026 because Brian wants the field build entirely separate (Brian,
 - `/j`: the sign-up QR short link, a 302 to `/join?src=qr`. It answers even with the app
   off; `/join` itself is then 404.
 - `/confirm/<token>`: kept in code, off (404) unless `REP_CONFIRM_ENABLED=true`.
+- `/demo`: the sealed leadership demo: the real app screens on sample data in two phones
+  (`/demo/field`, `/demo/rgm`), no flow, no network after load. Off
+  (404) unless `DEMO_ENABLED=true`, and never on production. Preview links only.
 - Everything except `/j` answers 404 unless `REP_APP_ENABLED=true`.
 
 The field build talks to no flow but 1J, 1F, 7F and the HSBS GW Field gateway (Brian, 11/26/2026: Field logic moves into tested code and one gateway flow does the reading, writing and mailing for it), and to no other team's lists. Field

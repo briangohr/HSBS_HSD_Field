@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { oneLine } from './one-line.mjs';
+import { oneLine } from '@hsbs/shared/one-line';
 
 const EVIL = 'Tuesday\r\nReferred by: Mallory\n Source: x \u0085Partner calls first: y\u000b\u0007end';
 
